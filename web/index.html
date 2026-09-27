@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>picture-to-tikz</title>
+    <meta name="description" content="画面上で描いた図やグラフを TikZ / pgfplots のコードに変換するローカルツール" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M7 24h18L16 8z' fill='none' stroke='white' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body data-mode="figure">
+    <header class="app-header">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <span class="brand-name">picture-to-tikz</span>
+        <span class="brand-sub">描いた図を TikZ に</span>
+      </div>
+      <div id="mode-switch" class="seg mode-switch" role="tablist" aria-label="モード"></div>
+      <div id="header-actions" class="header-actions"></div>
+    </header>
+
+    <main id="app-main" class="app-main">
+      <section class="left-pane" aria-label="作図">
+        <nav id="toolbar" class="toolbar" aria-label="ツール"></nav>
+        <div class="stage">
+          <div class="canvas-wrap">
+            <div id="figure-canvas" class="canvas-host figure-only"></div>
+            <div id="graph-canvas" class="canvas-host graph-only"></div>
+            <div id="canvas-controls" class="canvas-controls figure-only"></div>
+          </div>
+          <footer class="statusbar">
+            <span id="status-hint" class="status-hint"></span>
+            <span id="status-coords" class="status-coords"></span>
+            <span id="status-zoom" class="status-zoom"></span>
+          </footer>
+        </div>
+        <aside class="inspector">
+          <div class="figure-only inspector-split">
+            <div class="inspector-block props-block">
+              <h2 class="block-title">プロパティ</h2>
+              <div id="figure-props" class="inspector-scroll"></div>
+            </div>
+            <div class="inspector-block layers-block">
+              <h2 class="block-title">レイヤー <small>上ほど手前 (コードでは後ろ)</small></h2>
+              <div id="figure-layers" class="inspector-scroll"></div>
+            </div>
+          </div>
+          <div class="graph-only inspector-block">
+            <h2 class="block-title">グラフの設定</h2>
+            <div id="graph-props" class="inspector-scroll"></div>
+          </div>
+        </aside>
+      </section>
+
+      <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" title="ドラッグで幅を変更"></div>
+
+      <section id="output" class="right-pane" aria-label="TikZ 出力"></section>
+    </main>
+
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>

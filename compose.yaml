@@ -1,0 +1,6 @@
+# TeX 環境込みで起動する: docker compose up --build → http://127.0.0.1:8000/
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
