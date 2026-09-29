@@ -78,7 +78,9 @@ export class OutputPane {
     this.selection = new Set();
     this.compileSeq = 0;
     this.lastCompiled = null;
-    this.status = { engines: {}, available: null };
+    this.server = { checked: false, engines: [] };
+    this.running = false;
+    this.pending = false;
     this.lastPdf = null;
     this.lastSvg = null;
     this.build();
@@ -153,7 +155,7 @@ export class OutputPane {
     this.engineSel = h(
       'select',
       {
-        title: 'TeX エンジン',
+        title: '自動: ローカルの TeX があれば使い、なければブラウザ内の TeX (TikZJax) を使う',
         onchange: () => {
           this.prefs.engine = this.engineSel.value;
           this.savePrefs();
@@ -161,6 +163,7 @@ export class OutputPane {
         },
       },
       h('option', { value: 'auto' }, '自動'),
+      h('option', { value: 'browser' }, 'ブラウザ内 TeX'),
       h('option', { value: 'pdflatex' }, 'pdfLaTeX'),
       h('option', { value: 'lualatex' }, 'LuaLaTeX'),
     );
@@ -182,6 +185,7 @@ export class OutputPane {
     this.compileBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => this.compile(true) }, h('span', { class: 'icon', innerHTML: ICONS.play }), 'コンパイル');
     this.pdfBtn = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => this.downloadPdf(), title: 'PDF を保存' }, 'PDF');
     this.svgBtn = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => this.downloadSvg(), title: 'SVG を保存' }, 'SVG');
+    this.pngBtn = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => this.downloadPng(), title: 'PNG を保存 (3 倍の解像度)' }, 'PNG');
     const previewBar = h(
       'div',
       { class: 'bar' },
@@ -192,6 +196,7 @@ export class OutputPane {
       this.zoomSel,
       this.pdfBtn,
       this.svgBtn,
+      this.pngBtn,
     );
     this.statusEl = h('div', { class: 'preview-status' });
     this.previewImg = h('img', { class: 'preview-img', alt: 'コンパイル結果' });
@@ -288,40 +293,54 @@ export class OutputPane {
   /* ---------------- プレビュー ---------------- */
 
   key() {
-    return this.result ? `${this.prefs.engine}\n${this.result.compileSource}` : null;
+    return this.result ? `${this.resolveEngine()}\n${this.result.compileSource}` : null;
+  }
+
+  /**
+   * 実際に使うコンパイル方法.
+   * ローカルサーバ (python3 server.py) と TeX があればそれを使い、なければブラウザ内の TeX (TikZJax) を使う.
+   */
+  resolveEngine() {
+    const e = this.prefs.engine;
+    if (e === 'browser') return 'browser';
+    if (this.server.engines.length) {
+      if (e === 'auto') return 'server:auto';
+      if (this.server.engines.includes(e)) return `server:${e}`;
+    }
+    return 'browser';
   }
 
   async checkServer() {
-    try {
-      const res = await fetch('/api/status');
-      const data = await res.json();
-      const engines = Object.entries(data.engines || {}).filter(([, ok]) => ok).map(([name]) => name);
-      this.status = { available: engines.length > 0, engines };
-      for (const opt of this.engineSel.options) {
-        if (opt.value !== 'auto') opt.disabled = !engines.includes(opt.value);
+    let engines = [];
+    // GitHub Pages には API が無いので問い合わせない
+    if (!location.hostname.endsWith('.github.io')) try {
+      // GitHub Pages など静的ホスティングでは api が無いので 404 になる
+      const res = await fetch(new URL('api/status', location.href));
+      if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
+        const data = await res.json();
+        engines = Object.entries(data.engines || {}).filter(([, ok]) => ok).map(([name]) => name);
       }
-      if (!engines.length) this.showNoTeX();
-      else this.setStatus(`利用可能: ${engines.join(', ')}`, 'muted');
     } catch {
-      this.status = { available: false, engines: [] };
-      this.showNoTeX(true);
+      // サーバなし
     }
-    if (this.status.available && this.prefs.view !== 'code' && this.result) this.compile();
-  }
-
-  showNoTeX(noServer = false) {
-    this.compileBtn.disabled = true;
-    this.setStatus(noServer ? 'プレビュー用のローカルサーバに接続できません' : 'TeX (pdflatex / lualatex) が見つかりません', 'error');
-    this.errorEl.replaceChildren(
-      h(
-        'div',
-        { class: 'notice' },
-        h('p', null, 'プレビューにはローカルの TeX 環境が必要です (コードの生成・コピーは TeX なしで使えます)。'),
-        h('ul', null,
-          h('li', null, 'TeX Live などを入れてから ', h('code', null, 'python3 server.py'), ' で起動する'),
-          h('li', null, 'または Docker で TeX 込みで起動: ', h('code', null, 'docker compose up --build'))),
-      ),
+    this.server = { checked: true, engines };
+    for (const opt of this.engineSel.options) {
+      if (opt.value === 'pdflatex' || opt.value === 'lualatex') {
+        opt.disabled = !engines.includes(opt.value);
+        opt.textContent = `${opt.value === 'pdflatex' ? 'pdfLaTeX' : 'LuaLaTeX'}${engines.includes(opt.value) ? '' : ' (ローカルのみ)'}`;
+      }
+    }
+    if ((this.prefs.engine === 'pdflatex' || this.prefs.engine === 'lualatex') && !engines.includes(this.prefs.engine)) {
+      this.prefs.engine = 'auto';
+      this.syncControls();
+    }
+    this.setStatus(
+      engines.length
+        ? `ローカルの TeX (${engines.join(', ')}) でコンパイルします`
+        : 'ブラウザ内の TeX (TikZJax) でコンパイルします。初回は約 6MB を読み込むため少し時間がかかります',
+      'muted',
     );
+    if (this.prefs.view !== 'code' && this.result) this.compile();
   }
 
   setStatus(text, kind = '') {
@@ -329,49 +348,76 @@ export class OutputPane {
     this.statusEl.className = `preview-status ${kind}`;
   }
 
+  async compileWithServer(engine) {
+    try {
+      const res = await fetch(new URL('api/compile', location.href), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: this.result.compileSource, engine }),
+      });
+      return await res.json();
+    } catch (err) {
+      return { ok: false, message: `サーバとの通信に失敗しました: ${err.message}` };
+    }
+  }
+
+  async compileInBrowser() {
+    try {
+      const { compileInBrowser, standaloneSvg } = await import('./browser-tex.js');
+      const data = await compileInBrowser(this.result.compileSource);
+      // 表示・保存用にフォントを埋め込んだ単体の SVG にする
+      if (data.ok) data.svg = await standaloneSvg(data.svg);
+      return data;
+    } catch (err) {
+      return { ok: false, engine: 'ブラウザ内 TeX', message: err.message };
+    }
+  }
+
   async compile(force = false) {
-    if (!this.result || !this.status.available) return;
+    if (!this.result || !this.server.checked) return;
     const key = this.key();
     if (!force && key === this.lastCompiled) return;
     this.scheduleCompile.cancel?.();
-    const seq = ++this.compileSeq;
+    // 実行中なら終わってからもう一度 (ブラウザ内 TeX は 1 つずつしか動かせない)
+    if (this.running) {
+      this.pending = true;
+      return;
+    }
+    this.running = true;
     this.compileBtn.disabled = true;
     this.previewStage.classList.add('busy');
-    this.setStatus('コンパイル中…', 'busy');
+    const engine = this.resolveEngine();
+    this.setStatus(engine === 'browser' ? 'ブラウザ内の TeX でコンパイル中…' : 'コンパイル中…', 'busy');
     const started = performance.now();
-    let data;
-    try {
-      const res = await fetch('/api/compile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: this.result.compileSource, engine: this.prefs.engine }),
-      });
-      data = await res.json();
-    } catch (err) {
-      data = { ok: false, message: `サーバとの通信に失敗しました: ${err.message}` };
-    }
-    if (seq !== this.compileSeq) return; // 古い結果は捨てる
+    const data = engine === 'browser' ? await this.compileInBrowser() : await this.compileWithServer(engine.slice(7));
+    this.running = false;
     this.compileBtn.disabled = false;
     this.previewStage.classList.remove('busy');
     this.lastCompiled = key;
     this.previewStage.classList.toggle('stale', key !== this.key());
 
     if (data.ok) {
-      this.lastPdf = data.pdf;
-      this.lastSvg = data.svg;
+      this.lastPdf = data.pdf || null;
+      this.lastSvg = data.svg || null;
       if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
       this.previewUrl = data.svg ? URL.createObjectURL(new Blob([data.svg], { type: 'image/svg+xml' })) : data.png;
       this.previewImg.src = this.previewUrl;
       this.previewStage.classList.add('has-image');
-      this.pdfBtn.disabled = !data.pdf;
-      this.svgBtn.disabled = !data.svg;
+      this.pdfBtn.disabled = !this.lastPdf;
+      this.pdfBtn.title = this.lastPdf ? 'PDF を保存' : 'PDF はローカルの TeX を使うときだけ保存できます';
+      this.svgBtn.disabled = !this.lastSvg;
+      this.pngBtn.disabled = !this.lastSvg;
       this.errorEl.replaceChildren();
       const ms = data.cached ? 'キャッシュ' : `${Math.round(data.ms ?? performance.now() - started)} ms`;
       this.setStatus(`✓ ${data.engine} でコンパイルしました (${ms})`, 'ok');
       this.applyZoom();
     } else {
-      this.setStatus(`✗ ${data.message || 'コンパイルに失敗しました'}${data.engine ? ` (${data.engine})` : ''}`, 'error');
+      this.setStatus(`✗ ${data.message || 'コンパイルに失敗しました'}${data.engine && !data.hint ? ` (${data.engine})` : ''}`, 'error');
       this.showErrors(data);
+    }
+    if (this.pending) {
+      this.pending = false;
+      if (this.prefs.auto && this.lastCompiled !== this.key()) this.compile();
     }
   }
 
@@ -385,10 +431,12 @@ export class OutputPane {
         e.line && src[e.line - 1] !== undefined ? h('pre', { class: 'err-src' }, src[e.line - 1]) : null,
       ),
     );
-    this.errorEl.replaceChildren(
+    const parts = [
+      data.hint ? h('div', { class: 'notice' }, h('p', null, data.hint)) : null,
       items.length ? h('ul', { class: 'err-list' }, items) : null,
       data.log ? h('details', null, h('summary', null, 'ログを表示'), h('pre', { class: 'log' }, data.log)) : null,
-    );
+    ];
+    this.errorEl.replaceChildren(...parts.filter(Boolean));
   }
 
   applyZoom() {
@@ -419,5 +467,15 @@ export class OutputPane {
 
   downloadSvg() {
     if (this.lastSvg) download('figure.svg', this.lastSvg, 'image/svg+xml');
+  }
+
+  async downloadPng() {
+    if (!this.lastSvg) return;
+    try {
+      const { svgToPng } = await import('./browser-tex.js');
+      download('figure.png', await svgToPng(this.lastSvg));
+    } catch (err) {
+      toast(`PNG に変換できませんでした: ${err.message}`, 'error');
+    }
   }
 }

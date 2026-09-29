@@ -2,38 +2,24 @@
 https://24-fuji.github.io/picture-to-tikz/  
 tikzで図を実装するのは面倒な点が多いのでui上で作成した図をtikzに自動で変換するツール
 
-ブラウザ上で描いた図やグラフを、そのまま使える **TikZ / pgfplots のコード** に変換するローカル Web アプリのデモです。
+ブラウザ上で描いた図やグラフを、そのまま使える **TikZ / pgfplots のコード** に変換する Web アプリです。
 画像認識や機械学習は使っていません。描いた要素はすべて「座標・種類・スタイル」を持つデータとして扱い、決まった規則でコードに変換します。
 
 - 左側: 作図 (**図** / **グラフ** を切り替え)
-- 右側: 生成された TikZ コード (コピー・保存) と、ローカルの TeX でコンパイルしたプレビュー (タブで切り替え、両方表示も可)
+- 右側: 生成された TikZ コード (コピー・保存) と、コンパイルしたプレビュー (タブで切り替え、両方表示も可)
 
-## 起動
+## 使い方
 
-### A. TeX Live などが入っている場合
+**https://24-fuji.github.io/picture-to-tikz/ を開くだけで使えます。** インストールは不要です。
 
-```sh
-python3 server.py
-# → http://127.0.0.1:8000/ をブラウザで開く
-```
+- 作図・コード生成・コピーはすべてブラウザ内で動きます
+- プレビューは、同梱した **ブラウザ内の TeX (TikZJax, WebAssembly)** でコンパイルします。TeX のインストールもサーバも不要です。初回だけ約 6MB を読み込みます
+- ブラウザ内の TeX は日本語 (luatexja) に対応していません。日本語を含む図もコードは正しく出力されますが、プレビューには下の「ローカルで動かす」が必要です
 
-Python 3.8 以上の標準ライブラリだけで動きます (pip install は不要)。
-プレビューには `pdflatex` (日本語を含む場合は `lualatex` + `luatexja`) と `pdftocairo` (poppler-utils) を使います。
+### (任意) ローカルで動かす
 
-### B. TeX を入れずに Docker で動かす
-
-```sh
-docker compose up --build
-# → http://127.0.0.1:8000/
-```
-
-TeX Live (pgfplots・日本語用の luatexja を含む) 込みのイメージを作ります。初回のビルドは数分かかります。
-
-### C. TeX がない場合
-
-`python3 server.py` だけでも起動します。コードの生成・コピーはそのまま使え、プレビュー欄に TeX の導入方法が表示されます。
-
-> `index.html` を直接開く (file://) と ES Modules が読み込めないため、必ずサーバ経由で開いてください。
+TeX Live がある環境で `python3 server.py` を実行して http://127.0.0.1:8000/ を開くと、プレビューにローカルの pdfLaTeX / LuaLaTeX を使います (日本語入りの図のプレビュー、PDF 保存ができます)。
+TeX がなければ `docker compose up --build` で TeX 込みの環境を作れます。プレビューの「エンジン」で「ブラウザ内 TeX」を選ぶこともできます。
 
 ## できること
 
@@ -78,7 +64,7 @@ TeX Live (pgfplots・日本語用の luatexja を含む) 込みのイメージ�
 ### 出力
 
 - 「文書全体」(`standalone` クラスでそのままコンパイルできる) / 「tikzpicture のみ」(既存の文書に貼る用。必要なパッケージを先頭のコメントに記載)
-- コピーボタン、`.tex` / PDF / SVG の保存
+- コピーボタン、`.tex` / SVG / PNG の保存 (PDF はローカルの TeX を使うとき)
 - 作業内容は自動でブラウザに保存され、`.json` で保存・読み込みもできます
 
 ## 操作のまとめ
@@ -95,18 +81,20 @@ TeX Live (pgfplots・日本語用の luatexja を含む) 込みのイメージ�
 
 ## 構成
 
-ビルド不要・外部ライブラリなし (CDN も使わない) です。
+ビルド不要で、CDN など外部への通信もしません (TikZJax もリポジトリに同梱)。
 
 ```
-server.py              静的ファイルの配信と TeX コンパイル API (Python 標準ライブラリのみ)
-web/
+server.py              (任意) ローカル TeX でコンパイルする API (Python 標準ライブラリのみ)
+web/                   GitHub Pages で公開するのはこのフォルダだけ
   index.html
   css/style.css
   js/
     main.js            画面の組み立て・ショートカット・保存
     store.js           状態と元に戻す/やり直す
     tex.js             色・線種・文字の判定と TeX エスケープ (DOM 非依存)
-    output.js          右側のコード表示とプレビュー
+    output.js          右側のコード表示とプレビュー (ローカル TeX があれば使い、なければブラウザ内 TeX)
+    browser-tex.js     ブラウザ内 TeX (TikZJax) でのコンパイル
+  vendor/tikzjax/      同梱した TikZJax (GPL-3.0-or-later, 詳細は vendor/tikzjax/README.md)
     figure/            図モード: model (データと幾何), tikz (コード生成), render (画面描画), editor, inspector, layers
     graph/             グラフモード: expr (数式パーサ), model, pgfplots (コード生成), editor, inspector
 tests/                 変換ロジックの単体テストとサンプルの書き出し
@@ -115,7 +103,7 @@ Dockerfile, compose.yaml
 
 変換は `データ → コード` の一方向で、コード生成部分 (`figure/tikz.js`, `graph/pgfplots.js`, `graph/expr.js`, `tex.js`) は DOM に依存しないので Node からもテストできます。
 
-サーバの API:
+ローカルサーバの API:
 
 - `GET /api/status` … 使える TeX エンジン
 - `POST /api/compile` `{"source": "...", "engine": "auto"}` … `-no-shell-escape`・タイムアウト付きでコンパイルし、SVG と PDF (base64) を返します。既定では 127.0.0.1 でだけ待ち受けます
