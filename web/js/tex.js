@@ -243,7 +243,7 @@ const TEXT_ESCAPES = {
 
 export const escapeTeX = (text) => text.replace(/[\\{}$&#%_^~]/g, (c) => TEXT_ESCAPES[c]);
 
-function unicodeToMath(text) {
+export function unicodeToMath(text) {
   let out = '';
   for (const ch of text) {
     const cmd = UNICODE_TO_TEX[ch];

@@ -2,6 +2,7 @@
 
 import { createFigureDoc, createElement as E } from './figure/model.js';
 import { createGraphDoc, createSeries } from './graph/model.js';
+import { createMathDoc, createBlock } from './math/model.js';
 
 const P = (x, y) => ({ x, y });
 
@@ -145,6 +146,37 @@ export const GRAPH_SAMPLES = [
           mode: 'markers', mark: 'o', color: 'black', legend: '測定値',
         }),
         createSeries('function', doc, { expr: '4.98x', from: 0, to: 6, legend: '近似直線 $d = 4.98t$', color: 'red', width: 'semithick' }),
+      );
+      return doc;
+    },
+  },
+];
+
+const B = createBlock;
+
+export const MATH_SAMPLES = [
+  {
+    id: 'quadratic',
+    label: '二次方程式の解の公式',
+    build() {
+      const doc = createMathDoc();
+      doc.blocks.push(
+        B('text', 'The solutions of the quadratic equation $ax^2 + bx + c = 0$ ($a \\neq 0$) are given by'),
+        B('display', 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}'),
+        B('text', 'where $D = b^2 - 4ac$ is the discriminant: two real roots if $D > 0$, a double root if $D = 0$.'),
+      );
+      return doc;
+    },
+  },
+  {
+    id: 'align',
+    label: '式の展開 (複数行)',
+    build() {
+      const doc = createMathDoc();
+      doc.blocks.push(
+        B('text', 'Expand $(x+1)^2$ and complete the square:'),
+        B('align', 'f(x) &= (x+1)^2 \\\\\n&= x^2 + 2x + 1 \\\\\n&\\geq 0'),
+        B('equation', '\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}'),
       );
       return doc;
     },

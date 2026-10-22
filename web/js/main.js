@@ -12,8 +12,11 @@ import { createGraphDoc, SERIES_TYPES } from './graph/model.js';
 import { GraphEditor } from './graph/editor.js';
 import { GraphInspector } from './graph/inspector.js';
 import { generateGraph } from './graph/pgfplots.js';
+import { createMathDoc, BLOCK_KINDS } from './math/model.js';
+import { MathEditor } from './math/editor.js';
+import { generateMath } from './math/latex.js';
 import { OutputPane } from './output.js';
-import { FIGURE_SAMPLES, GRAPH_SAMPLES } from './samples.js';
+import { FIGURE_SAMPLES, GRAPH_SAMPLES, MATH_SAMPLES } from './samples.js';
 
 const DOC_KEY = 'picture-to-tikz:doc:v1';
 const UI_KEY = 'picture-to-tikz:ui';
@@ -36,11 +39,13 @@ function saveJSON(key, value) {
   }
 }
 
+const validMath = (m) => Array.isArray(m?.blocks) && m.settings;
+
 function initialState() {
   const saved = loadJSON(DOC_KEY);
-  if (saved?.figure?.elements && saved?.graph?.series) return { figure: saved.figure, graph: saved.graph };
+  if (saved?.figure?.elements && saved?.graph?.series) return { figure: saved.figure, graph: saved.graph, math: validMath(saved.math) ? saved.math : MATH_SAMPLES[0].build() };
   // 初回はサンプルを表示してできることが分かるようにする
-  return { figure: FIGURE_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build() };
+  return { figure: FIGURE_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: MATH_SAMPLES[0].build() };
 }
 
 const ui = { mode: 'figure', leftWidth: 58, ...(loadJSON(UI_KEY) || {}) };
@@ -61,7 +66,8 @@ const output = new OutputPane($('#output'), {
   onOptionsChange: () => regenerate(),
   onPickElement: (id) => {
     if (ui.mode === 'figure') figure.setSelection([id]);
-    else graph.select(id);
+    else if (ui.mode === 'graph') graph.select(id);
+    else math.select(id);
   },
 });
 
@@ -87,11 +93,16 @@ const graph = new GraphEditor($('#graph-canvas'), store, {
 });
 const graphInspector = new GraphInspector($('#graph-props'), store, graph);
 
+const math = new MathEditor($('#math-canvas'), $('#math-props'), store, {
+  onSelect: (id) => output.setSelection(id ? [id] : []),
+  onStatus: (st) => ui.mode === 'math' && setStatus(st),
+});
+
 /* ---------------- 再描画とコード生成 ---------------- */
 
 function regenerate() {
   const opts = output.options;
-  const result = ui.mode === 'figure' ? generateFigure(store.state.figure, opts) : generateGraph(store.state.graph, opts);
+  const result = ui.mode === 'figure' ? generateFigure(store.state.figure, opts) : ui.mode === 'graph' ? generateGraph(store.state.graph, opts) : generateMath(store.state.math, opts);
   output.setResult(result);
 }
 
@@ -108,6 +119,8 @@ function refresh() {
       figure.render();
       figureInspector.update();
       layers.update();
+    } else if (ui.mode === 'math') {
+      math.render();
     } else {
       if (graph.selectedId && !store.state.graph.series.some((x) => x.id === graph.selectedId)) graph.selectedId = null;
       graph.render();
@@ -118,7 +131,7 @@ function refresh() {
   });
 }
 
-const autosave = debounce(() => saveJSON(DOC_KEY, { figure: store.state.figure, graph: store.state.graph }), 400);
+const autosave = debounce(() => saveJSON(DOC_KEY, { figure: store.state.figure, graph: store.state.graph, math: store.state.math }), 400);
 store.subscribe(() => {
   refresh();
   autosave();
@@ -152,6 +165,16 @@ function renderToolbar() {
         ),
       ),
     );
+  } else if (ui.mode === 'math') {
+    bar.replaceChildren(
+      h(
+        'div',
+        { class: 'tool-group' },
+        Object.entries(BLOCK_KINDS).map(([kind, info]) =>
+          h('button', { type: 'button', class: 'tool', title: `${info.label}を追加\n${info.hint}`, 'aria-label': info.label, innerHTML: ICONS[info.icon], onclick: () => math.addBlock(kind) }),
+        ),
+      ),
+    );
   } else {
     bar.replaceChildren(
       h(
@@ -177,6 +200,10 @@ function setMode(mode) {
     figure.status();
     figureInspector.signature = null;
     output.setSelection([...figure.selection]);
+  } else if (mode === 'math') {
+    math.signature = null;
+    math.status();
+    output.setSelection(math.selectedId ? [math.selectedId] : []);
   } else {
     graph.render();
     graph.status();
@@ -187,9 +214,10 @@ function setMode(mode) {
 }
 
 function renderSamples() {
-  const list = ui.mode === 'figure' ? FIGURE_SAMPLES : GRAPH_SAMPLES;
+  const list = { figure: FIGURE_SAMPLES, graph: GRAPH_SAMPLES, math: MATH_SAMPLES }[ui.mode];
+  const title = { figure: '図のサンプル', graph: 'グラフのサンプル', math: '数式のサンプル' }[ui.mode];
   $('#samples-menu').replaceChildren(
-    h('div', { class: 'menu-title' }, ui.mode === 'figure' ? '図のサンプル' : 'グラフのサンプル'),
+    h('div', { class: 'menu-title' }, title),
     ...list.map((sm) =>
       h('button', {
         type: 'button',
@@ -202,7 +230,8 @@ function renderSamples() {
           if (ui.mode === 'figure') {
             figure.setSelection([]);
             requestAnimationFrame(() => figure.fit());
-          } else graph.select(null);
+          } else if (ui.mode === 'graph') graph.select(null);
+          else math.select(null);
         },
       }, sm.label),
     ),
@@ -228,17 +257,18 @@ function redo() {
 }
 
 function newDocument() {
-  const name = ui.mode === 'figure' ? '図' : 'グラフ';
+  const name = { figure: '図', graph: 'グラフ', math: '数式' }[ui.mode];
   if (!confirm(`現在の${name}を消して新しく始めますか? (元に戻すで復元できます)`)) return;
   store.update((st) => {
-    st[ui.mode] = ui.mode === 'figure' ? createFigureDoc() : createGraphDoc();
+    st[ui.mode] = { figure: createFigureDoc, graph: createGraphDoc, math: createMathDoc }[ui.mode]();
   });
   if (ui.mode === 'figure') figure.setSelection([]);
-  else graph.select(null);
+  else if (ui.mode === 'graph') graph.select(null);
+  else math.select(null);
 }
 
 function saveFile() {
-  const data = { app: 'picture-to-tikz', version: 1, mode: ui.mode, figure: store.state.figure, graph: store.state.graph };
+  const data = { app: 'picture-to-tikz', version: 1, mode: ui.mode, figure: store.state.figure, graph: store.state.graph, math: store.state.math };
   download('picture-to-tikz.json', JSON.stringify(data, null, 2), 'application/json');
 }
 
@@ -248,9 +278,10 @@ function openFile(file) {
     try {
       const data = JSON.parse(reader.result);
       if (data.app !== 'picture-to-tikz' || !data.figure?.elements || !data.graph?.series) throw new Error('形式が違います');
-      store.replace({ figure: data.figure, graph: data.graph });
+      store.replace({ figure: data.figure, graph: data.graph, math: validMath(data.math) ? data.math : createMathDoc() });
       figure.setSelection([]);
       graph.select(null);
+      math.select(null);
       if (data.mode) setMode(data.mode);
       toast('読み込みました');
     } catch (err) {
@@ -266,6 +297,7 @@ function buildHeader() {
   $('#mode-switch').replaceChildren(
     h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'figure' }, onclick: () => setMode('figure') }, icon('figure'), '図'),
     h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'graph' }, onclick: () => setMode('graph') }, icon('graph'), 'グラフ'),
+    h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'math' }, onclick: () => setMode('math') }, icon('math'), '数式'),
   );
   const samplesBtn = h('button', {
     type: 'button',
@@ -364,7 +396,7 @@ document.addEventListener('keydown', (e) => {
       return;
     }
     if (figure.handleKey(e)) e.preventDefault();
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && graph.selectedId) {
+  } else if (ui.mode === 'graph' && (e.key === 'Delete' || e.key === 'Backspace') && graph.selectedId) {
     store.update((st) => {
       st.graph.series = st.graph.series.filter((x) => x.id !== graph.selectedId);
     });
@@ -385,10 +417,10 @@ document.addEventListener('keyup', (e) => {
 buildHeader();
 buildCanvasControls();
 setupResizer();
-setMode(ui.mode === 'graph' ? 'graph' : 'figure');
+setMode(['graph', 'math'].includes(ui.mode) ? ui.mode : 'figure');
 requestAnimationFrame(() => {
   if (ui.mode === 'figure') figure.fit();
 });
 
 // デバッグ・動作確認用
-window.p2t = { store, figure, graph, output };
+window.p2t = { store, figure, graph, math, output };

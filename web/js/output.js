@@ -142,6 +142,8 @@ export class OutputPane {
     this.codeEl = h('div', { class: 'code', tabindex: 0 });
     this.codeNote = h('div', { class: 'code-note' });
     this.codePanel = h('div', { class: 'out-panel code-panel' }, codeBar, this.codeEl, this.codeNote);
+    this.scopeBodyBtn = codeBar.querySelector('.seg-btn[data-value="false"]');
+    this.codeTabLabel = this.tabs.querySelector('.tab[data-view="code"]');
 
     // プレビュー
     this.autoBox = h('input', {
@@ -230,6 +232,9 @@ export class OutputPane {
 
   setResult(result) {
     this.result = result;
+    // 数式モードでは「LaTeX コード」「本文のみ」と表示する
+    this.scopeBodyBtn.textContent = result.bodyLabel || 'tikzpicture のみ';
+    this.codeTabLabel.lastChild.textContent = result.codeLabel || 'TikZ コード';
     this.renderCode();
     const stale = this.lastCompiled !== null && this.lastCompiled !== this.key();
     this.previewStage.classList.toggle('stale', stale);
@@ -287,7 +292,7 @@ export class OutputPane {
 
   downloadTex() {
     // 表示中のコード (文書全体 / tikzpicture のみ) をそのまま保存する
-    if (this.result) download('figure.tex', this.result.code, 'text/x-tex');
+    if (this.result) download(`${this.result.baseName || 'figure'}.tex`, this.result.code, 'text/x-tex');
   }
 
   /* ---------------- プレビュー ---------------- */
@@ -462,18 +467,18 @@ export class OutputPane {
   downloadPdf() {
     if (!this.lastPdf) return;
     const bytes = Uint8Array.from(atob(this.lastPdf), (c) => c.charCodeAt(0));
-    download('figure.pdf', new Blob([bytes], { type: 'application/pdf' }));
+    download(`${this.result?.baseName || 'figure'}.pdf`, new Blob([bytes], { type: 'application/pdf' }));
   }
 
   downloadSvg() {
-    if (this.lastSvg) download('figure.svg', this.lastSvg, 'image/svg+xml');
+    if (this.lastSvg) download(`${this.result?.baseName || 'figure'}.svg`, this.lastSvg, 'image/svg+xml');
   }
 
   async downloadPng() {
     if (!this.lastSvg) return;
     try {
       const { svgToPng } = await import('./browser-tex.js');
-      download('figure.png', await svgToPng(this.lastSvg));
+      download(`${this.result?.baseName || 'figure'}.png`, await svgToPng(this.lastSvg));
     } catch (err) {
       toast(`PNG に変換できませんでした: ${err.message}`, 'error');
     }

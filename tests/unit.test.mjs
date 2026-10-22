@@ -131,3 +131,40 @@ test('目盛り間隔は pgfplots と同じ規則', () => {
   assert.equal(tickStep(ax, 'y'), 2);
   assert.equal(tickStep({ ...ax, xtick: '0.5' }, 'x'), 0.5);
 });
+
+import { textToTeX, blockToTeX, generateMath } from '../web/js/math/latex.js';
+import { createMathDoc, createBlock } from '../web/js/math/model.js';
+import { insideMath } from '../web/js/math/editor.js';
+
+test('数式モード: 文章中の数式とエスケープ', () => {
+  assert.equal(textToTeX('解は $x = θ$ で 100% の a_1 & b'), '解は $x = \\theta$ で 100\\% の a\\_1 \\& b');
+  assert.equal(textToTeX('$a_1 \\% b$ と \\% と \\$5'), '$a_1 \\% b$ と \\% と \\$5');
+  assert.equal(textToTeX('50% $$x_1$$', { autoEscape: false }), '50% $$x_1$$');
+});
+
+test('数式モード: ブロックの変換', () => {
+  assert.deepEqual(blockToTeX(createBlock('display', '$$x^2$$')), ['\\[', '  x^2', '\\]']);
+  assert.deepEqual(blockToTeX(createBlock('equation', 'E = mc^2')), ['\\begin{equation}', '  E = mc^2', '\\end{equation}']);
+  assert.deepEqual(blockToTeX(createBlock('align', 'a &= 1\n&= 2')), ['\\begin{align*}', '  a &= 1 \\\\', '  &= 2', '\\end{align*}']);
+  assert.deepEqual(blockToTeX(createBlock('text', '  ')), []);
+});
+
+test('数式モード: 文書全体 (文章と数式が混在)', () => {
+  const doc = createMathDoc();
+  doc.blocks.push(createBlock('text', 'A $x$'), createBlock('display', 'x=1'), createBlock('text', 'B'), createBlock('text', 'C'));
+  const r = generateMath(doc, { comments: false });
+  assert.match(r.code, /\\documentclass\[varwidth=12cm, border=8pt\]\{standalone\}/);
+  assert.match(r.compileSource, /\\begin\{tikzpicture\}\n\\node\[anchor=north west, inner sep=0pt\] \{\\begin\{minipage\}\{12cm\}/);
+  assert.ok(r.code.includes('A $x$\n  \\[\n    x=1\n  \\]\n  B\n\n  C\n'), r.code);
+  assert.equal(r.needsLua, false);
+  const jp = createMathDoc();
+  jp.blocks.push(createBlock('text', '日本語 $x$'));
+  assert.equal(generateMath(jp).needsLua, true);
+  assert.ok(!generateMath(doc, { standalone: false, comments: false }).code.includes('documentclass'));
+});
+
+test('数式モード: カーソルが数式の中か', () => {
+  assert.equal(insideMath('a $x', 4), true);
+  assert.equal(insideMath('a $x$ b', 7), false);
+  assert.equal(insideMath('cost \\$5 ', 9), false);
+});
