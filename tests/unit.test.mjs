@@ -132,9 +132,8 @@ test('目盛り間隔は pgfplots と同じ規則', () => {
   assert.equal(tickStep({ ...ax, xtick: '0.5' }, 'x'), 0.5);
 });
 
-import { textToTeX, blockToTeX, generateMath } from '../web/js/math/latex.js';
-import { createMathDoc, createBlock } from '../web/js/math/model.js';
-import { insideMath } from '../web/js/math/editor.js';
+import { textToTeX, blockToTeX, generateMath, normalizeMath } from '../web/js/math/latex.js';
+import { createMathDoc, createBlock, alignAt, alignLines, splitInlineMath } from '../web/js/math/model.js';
 
 test('数式モード: 文章中の数式とエスケープ', () => {
   assert.equal(textToTeX('解は $x = θ$ で 100% の a_1 & b'), '解は $x = \\theta$ で 100\\% の a\\_1 \\& b');
@@ -163,8 +162,25 @@ test('数式モード: 文書全体 (文章と数式が混在)', () => {
   assert.ok(!generateMath(doc, { standalone: false, comments: false }).code.includes('documentclass'));
 });
 
-test('数式モード: カーソルが数式の中か', () => {
-  assert.equal(insideMath('a $x', 4), true);
-  assert.equal(insideMath('a $x$ b', 7), false);
-  assert.equal(insideMath('cost \\$5 ', 9), false);
+test('数式モード: 文章を文字と文中の数式に分ける', () => {
+  assert.deepEqual(splitInlineMath('解は $x^2$ で \\$5'), [{ text: '解は ' }, { math: 'x^2' }, { text: ' で \\$5' }]);
+  assert.deepEqual(splitInlineMath('$a$$$b$$'), [{ math: 'a' }, { text: '$$b$$' }]);
+  assert.deepEqual(splitInlineMath(''), []);
+});
+
+test('数式モード: MathLive の出力を普通の LaTeX に', () => {
+  assert.equal(normalizeMath('\\frac{\\placeholder{}}{2}'), '\\frac{}{2}');
+  assert.equal(normalizeMath('\\mleft(x\\mright) \\differentialD x'), '\\left(x\\right) \\mathrm{d} x');
+  assert.deepEqual(blockToTeX(createBlock('text', '$\\placeholder{}x$')), ['$x$']);
+});
+
+test('数式モード: 複数行の数式の位置合わせ', () => {
+  assert.equal(alignAt('a = 1'), 'a &= 1');
+  assert.equal(alignAt('= 2'), '&= 2');
+  assert.equal(alignAt('f(x)'), 'f(x)');
+  assert.equal(alignAt('\\frac{a=b}{c} \\leq d'), '\\frac{a=b}{c} &\\leq d');
+  assert.equal(alignAt('\\left<x\\right> = 1'), '\\left<x\\right> &= 1');
+  assert.equal(alignAt('A = \\begin{pmatrix}a & b\\end{pmatrix}'), 'A &= \\begin{pmatrix}a & b\\end{pmatrix}');
+  assert.deepEqual(alignLines('f(x) &= (x+1)^2 \\\\\n&= x^2 \\\\\nA = \\begin{pmatrix}a & b\\end{pmatrix}'), ['f(x) = (x+1)^2', '= x^2', 'A = \\begin{pmatrix}a & b\\end{pmatrix}']);
+  assert.deepEqual(blockToTeX(createBlock('align', 'f(x) = (x+1)^2\n= x^2 + 2x + 1')), ['\\begin{align*}', '  f(x) &= (x+1)^2 \\\\', '  &= x^2 + 2x + 1', '\\end{align*}']);
 });

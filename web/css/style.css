@@ -377,7 +377,8 @@ body[data-mode='figure'] .math-only,
 body[data-mode='graph'] .figure-only,
 body[data-mode='graph'] .math-only,
 body[data-mode='math'] .figure-only,
-body[data-mode='math'] .graph-only {
+body[data-mode='math'] .graph-only,
+body[data-mode='math'] .not-math {
   display: none !important;
 }
 
@@ -1519,24 +1520,83 @@ textarea:focus {
   min-width: 0;
 }
 
-textarea.math-input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  height: auto;
-  min-height: 64px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 0;
+/* MathLive の数式欄 (<math-field>) */
+math-field.math-field {
+  --primary: var(--accent);
+  --caret-color: var(--accent);
+  --selection-background-color: var(--code-sel);
+  --placeholder-color: var(--accent);
+  --contains-highlight-background-color: var(--accent-weak);
   background: transparent;
   color: var(--text);
-  font: 14px/1.6 var(--mono);
-  resize: none;
-  overflow: hidden;
+  border: 0;
+  outline: none;
 }
 
-textarea.math-input:focus {
+math-field.math-field::part(virtual-keyboard-toggle) {
+  display: none;
+}
+
+math-field.block,
+math-field.line {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 22px;
+}
+
+.math-field-wrap {
+  padding: 4px 0;
+}
+
+.align-lines {
+  padding: 4px 0;
+}
+
+math-field.line + math-field.line {
+  border-top: 1px dashed var(--border);
+}
+
+math-field.line:focus-within,
+math-field.block:focus-within {
+  background: var(--accent-weak);
+}
+
+/* 文章: 普通の文字の中に数式欄が並ぶ */
+.math-text {
+  min-height: 64px;
+  padding: 10px 12px;
+  color: var(--text);
+  font: 15px/1.9 var(--font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   outline: none;
+}
+
+.math-text.empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+math-field.inline {
+  display: inline-block;
+  vertical-align: middle;
+  min-width: 1.5em;
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--accent-weak);
+  font-size: 17px;
+}
+
+math-field.inline::part(menu-toggle) {
+  display: none;
+}
+
+math-field.inline:focus-within {
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .math-card-hint {
@@ -1563,6 +1623,24 @@ textarea.math-input:focus {
 
 .sym-grid.wide {
   grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+}
+
+.sym-grid.wide .sym {
+  height: 48px;
+  font-size: 15px;
+}
+
+.sym .ML__latex {
+  pointer-events: none;
+}
+
+.sym-inline {
+  width: 100%;
+  justify-content: center;
+}
+
+.math-loading {
+  padding: 16px;
 }
 
 .sym {

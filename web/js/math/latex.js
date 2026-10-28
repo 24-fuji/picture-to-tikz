@@ -1,16 +1,25 @@
 // 数式モード → LaTeX 変換 (DOM 非依存)
 
 import { needsUnicodeEngine, unicodeToMath } from '../tex.js';
-import { BLOCK_KINDS, blockName } from './model.js';
+import { BLOCK_KINDS, blockName, alignAt } from './model.js';
 
 /** 文章中の数式 ($...$, $$...$$, \(...\), \[...\]) と、エスケープ済みの記号を見つける */
 const SEGMENT = /\\[\\$%&#_{}]|\$\$[\s\S]*?\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g;
 
-/** 数式の区切りは残し、中身だけ Unicode 記号を TeX コマンドにする */
+/** MathLive (見たまま編集の欄) だけが使う命令 → 普通の LaTeX */
+const MATHLIVE_COMMANDS = { mleft: '\\left', mright: '\\right', differentialD: '\\mathrm{d}', exponentialE: '\\mathrm{e}', imaginaryI: '\\mathrm{i}' };
+
+/** 数式の中身を出力用にする: 空欄を消し、MathLive 固有の命令と Unicode 記号を TeX コマンドにする */
+export function normalizeMath(src) {
+  const plain = src.replace(/\\placeholder(\[[^\]]*\])?\{\}/g, '').replace(/\\([A-Za-z]+)/g, (m, name) => MATHLIVE_COMMANDS[name] ?? m);
+  return unicodeToMath(plain);
+}
+
+/** 数式の区切りは残し、中身だけ変換する */
 function convertSegment(seg) {
   if (seg.length === 2 && seg[0] === '\\') return seg; // \% \$ など
   const edge = seg.startsWith('$$') ? 2 : seg.startsWith('$') ? 1 : 2;
-  return seg.slice(0, edge) + unicodeToMath(seg.slice(edge, seg.length - edge)) + seg.slice(seg.length - edge);
+  return seg.slice(0, edge) + normalizeMath(seg.slice(edge, seg.length - edge)) + seg.slice(seg.length - edge);
 }
 
 /**
@@ -39,7 +48,7 @@ export function stripMathDelimiters(src) {
 }
 
 function mathBody(block) {
-  return unicodeToMath(stripMathDelimiters(block.content));
+  return normalizeMath(stripMathDelimiters(block.content));
 }
 
 /** ブロック 1 つ分の行 */
@@ -49,7 +58,7 @@ export function blockToTeX(block, settings = {}) {
   if (block.kind === 'text') return textToTeX(content.replace(/^\n+|\s+$/g, ''), settings).split('\n');
   const body = mathBody(block).split('\n');
   if (block.kind === 'align') {
-    const lines = body.map((l) => l.trim()).filter(Boolean);
+    const lines = body.map((l) => alignAt(l.trim())).filter(Boolean);
     const rows = lines.map((l, i) => (i < lines.length - 1 && !/\\\\$/.test(l) ? `${l} \\\\` : l));
     return ['\\begin{align*}', ...rows.map((l) => `  ${l}`), '\\end{align*}'];
   }

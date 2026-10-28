@@ -16,7 +16,7 @@ import { createMathDoc, BLOCK_KINDS } from './math/model.js';
 import { MathEditor } from './math/editor.js';
 import { generateMath } from './math/latex.js';
 import { OutputPane } from './output.js';
-import { FIGURE_SAMPLES, GRAPH_SAMPLES, MATH_SAMPLES } from './samples.js';
+import { FIGURE_SAMPLES, GRAPH_SAMPLES } from './samples.js';
 
 const DOC_KEY = 'picture-to-tikz:doc:v1';
 const UI_KEY = 'picture-to-tikz:ui';
@@ -43,9 +43,9 @@ const validMath = (m) => Array.isArray(m?.blocks) && m.settings;
 
 function initialState() {
   const saved = loadJSON(DOC_KEY);
-  if (saved?.figure?.elements && saved?.graph?.series) return { figure: saved.figure, graph: saved.graph, math: validMath(saved.math) ? saved.math : MATH_SAMPLES[0].build() };
-  // 初回はサンプルを表示してできることが分かるようにする
-  return { figure: FIGURE_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: MATH_SAMPLES[0].build() };
+  if (saved?.figure?.elements && saved?.graph?.series) return { figure: saved.figure, graph: saved.graph, math: validMath(saved.math) ? saved.math : createMathDoc() };
+  // 初回はサンプルを表示してできることが分かるようにする (数式は空から)
+  return { figure: FIGURE_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: createMathDoc() };
 }
 
 const ui = { mode: 'figure', leftWidth: 58, ...(loadJSON(UI_KEY) || {}) };
@@ -214,8 +214,10 @@ function setMode(mode) {
 }
 
 function renderSamples() {
-  const list = { figure: FIGURE_SAMPLES, graph: GRAPH_SAMPLES, math: MATH_SAMPLES }[ui.mode];
-  const title = { figure: '図のサンプル', graph: 'グラフのサンプル', math: '数式のサンプル' }[ui.mode];
+  // 数式モードにはサンプルがない (ボタンごと隠す)
+  if (ui.mode === 'math') return;
+  const list = { figure: FIGURE_SAMPLES, graph: GRAPH_SAMPLES }[ui.mode];
+  const title = { figure: '図のサンプル', graph: 'グラフのサンプル' }[ui.mode];
   $('#samples-menu').replaceChildren(
     h('div', { class: 'menu-title' }, title),
     ...list.map((sm) =>
@@ -230,8 +232,7 @@ function renderSamples() {
           if (ui.mode === 'figure') {
             figure.setSelection([]);
             requestAnimationFrame(() => figure.fit());
-          } else if (ui.mode === 'graph') graph.select(null);
-          else math.select(null);
+          } else graph.select(null);
         },
       }, sm.label),
     ),
@@ -314,7 +315,7 @@ function buildHeader() {
     h('button', { type: 'button', id: 'btn-undo', class: 'btn ghost icon-only', title: '元に戻す (Ctrl+Z)', onclick: undo }, icon('undo')),
     h('button', { type: 'button', id: 'btn-redo', class: 'btn ghost icon-only', title: 'やり直す (Ctrl+Shift+Z / Ctrl+Y)', onclick: redo }, icon('redo')),
     h('span', { class: 'divider' }),
-    h('div', { class: 'menu-anchor' }, samplesBtn, h('div', { id: 'samples-menu', class: 'menu', hidden: true })),
+    h('div', { class: 'menu-anchor not-math' }, samplesBtn, h('div', { id: 'samples-menu', class: 'menu', hidden: true })),
     h('button', { type: 'button', class: 'btn ghost', title: '新しく始める', onclick: newDocument }, icon('file'), '新規'),
     h('button', { type: 'button', class: 'btn ghost', title: '保存したファイル (.json) を開く', onclick: () => fileInput.click() }, icon('open'), '開く'),
     h('button', { type: 'button', class: 'btn ghost', title: '作業内容を .json で保存 (再編集用)', onclick: saveFile }, icon('save'), '保存'),
@@ -362,7 +363,7 @@ function setupResizer() {
 
 function isTyping(e) {
   const t = e.target;
-  return t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+  return t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'MATH-FIELD'].includes(t.tagName));
 }
 
 document.addEventListener('keydown', (e) => {
