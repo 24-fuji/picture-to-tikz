@@ -1,0 +1,152 @@
+// ヘルプ: モードごとの使い方. ヘッダーの「ヘルプ」を押したときだけ展開して表示する
+
+import { h } from './util.js';
+import { ICONS } from './icons.js';
+import { TOOLS, TOOL_GROUPS } from './figure/editor.js';
+import { SOLID_TOOLS, SOLID_TOOL_GROUPS } from './solid/editor.js';
+import { BLOCK_KINDS } from './math/model.js';
+import { SERIES_TYPES } from './graph/model.js';
+
+const list = (...items) => h('ul', { class: 'tips' }, items.map((x) => h('li', null, x)));
+const code = (t) => h('code', null, t);
+const kbd = (t) => h('kbd', null, t);
+
+/** 開閉できる 1 項目 (最初の項目だけ開いておく) */
+const topic = (title, open, ...body) => h('details', { class: 'help-topic', open }, h('summary', null, title), ...body);
+
+/** ツールの一覧 (まとまりごと) */
+function toolTable(tools, groups) {
+  return h(
+    'div',
+    { class: 'help-tools' },
+    groups.map((g) =>
+      h(
+        'div',
+        { class: 'help-tool-group' },
+        h('div', { class: 'help-group-name' }, g.label),
+        g.tools.map((id) => {
+          const t = tools.find((x) => x.id === id);
+          return h(
+            'div',
+            { class: 'help-tool' },
+            h('span', { class: 'icon', innerHTML: ICONS[id] }),
+            h('span', { class: 'help-tool-name' }, t.label, t.key ? kbd(t.key) : null),
+            h('span', { class: 'help-tool-hint' }, t.hint),
+          );
+        }),
+      ),
+    ),
+  );
+}
+
+const common = () =>
+  topic(
+    'コードの出力・保存',
+    false,
+    list(
+      ['右側は「コード」と「プレビュー」をタブで切り替えます。プレビューは TeX でコンパイルした結果です (ローカルの TeX がなければブラウザ内 TeX。日本語は ', code('python3 server.py'), ' で動かしたときだけ)'],
+      '「文書全体」はそのままコンパイルできる文書、「tikzpicture のみ」「本文のみ」は自分の文書に貼る部分です。コピーか .tex で保存します',
+      'ヘッダーの「保存」で作業内容を .json に保存し、「開く」で続きから編集できます。作業内容はブラウザにも自動で保存されます',
+      ['作図エリア右上のボタンで右のパネルを表示・畳めます。パネルの左端をドラッグで幅を変更 (ダブルクリックで元の幅)'],
+      [kbd('Ctrl+Z'), ' 元に戻す、', kbd('Ctrl+Shift+Z'), ' / ', kbd('Ctrl+Y'), ' やり直す、', kbd('Ctrl+S'), ' 保存'],
+    ),
+  );
+
+const CONTENT = {
+  figure: () => [
+    topic(
+      '作図のしかた',
+      true,
+      list(
+        'GeoGebra と同じく、座標を入力せずにクリックで作図します。左のツールを選び、点をクリックで置いていきます',
+        'クリックした場所に既存の点があればその点を、図形が交わるところなら交点を、図形の上なら図形上の点を使います (Alt を押しながらで自由な点)',
+        '選択ツールで点をドラッグすると、つながっている図形がすべて追従します。中点や交点などは元の点から決まるので、元の点を動かします',
+        'ツールは Esc で選択に戻るまで続けて使えます。図形を選ぶと右のパネルで色・線種・ラベルを編集できます',
+      ),
+    ),
+    topic('ツール', false, h('p', { class: 'muted' }, 'ツールボタンを押すと、同じまとまりのほかのツールを選べます。キーでも切り替えられます'), toolTable(TOOLS, TOOL_GROUPS)),
+    topic(
+      'キャンバスの操作',
+      false,
+      list(
+        'ホイールで拡大縮小、中ボタン / 右ボタン / Space + ドラッグで移動、右下のボタンで全体を表示',
+        '空白をドラッグで範囲選択、Ctrl / Shift + クリックで選択に追加',
+        [kbd('Ctrl+D'), ' 複製、', kbd('Delete'), ' 削除 (依存する図形も消えます)、', kbd('['), ' ', kbd(']'), ' で重なり順、矢印キーで少しずつ移動'],
+        '図形をダブルクリックすると、ラベルの入力欄に移ります',
+      ),
+    ),
+    common(),
+  ],
+  solid: () => [
+    topic(
+      '作図のしかた',
+      true,
+      list(
+        'GeoGebra 3D と同じく、床面をクリックして点を置き、左のツールで立体を作ります。立方体は底面の 1 辺、円柱は中心 → 半径 → 高さの順にクリックします',
+        '高さを決めるときは、ポインタを上下に動かしてクリックします (既存の点の上ならその高さ)',
+        '立体の頂点も点なので、頂点どうしを線分で結ぶと対角線、面ツールで頂点や辺上の点を囲むと切り口を描けます。見えない線は自動で破線になります',
+        '辺の上をクリックすると、その辺に沿って動く点になります',
+      ),
+    ),
+    topic('ツール', false, h('p', { class: 'muted' }, 'ツールボタンを押すと、同じまとまりのほかのツールを選べます。キーでも切り替えられます'), toolTable(SOLID_TOOLS, SOLID_TOOL_GROUPS)),
+    topic(
+      '視点と移動',
+      false,
+      list(
+        '何もない所をドラッグすると視点が回ります (正射影のとき)。右のパネルの「視点」でも向きを変えられ、斜投影 (教科書の見取図) にもできます',
+        '点はドラッグで水平に、Shift + ドラッグで上下に動きます。上面の頂点 (円柱・円錐は上面の中心・頂点) をドラッグすると高さが変わります',
+        'ホイールで拡大縮小、右ボタン / 中ボタン / Space + ドラッグで移動',
+        [kbd('Delete'), ' 削除 (立体を消すと頂点の点も消えます)'],
+      ),
+    ),
+    common(),
+  ],
+  graph: () => [
+    topic(
+      'グラフの作り方',
+      true,
+      list(
+        `左のボタンか右のパネルの「追加」で、${Object.values(SERIES_TYPES).map((t) => t.label).join('・')}を追加します`,
+        'グラフの線をクリックすると選択され、右のパネルで式・色・凡例などを編集できます',
+        'データ点はグラフ上のクリックで追加、ドラッグで移動します。点・補助線もドラッグで動かせます (Alt を押しながらで吸着なし)',
+        [kbd('Delete'), ' で選択中の要素を削除'],
+      ),
+    ),
+    topic(
+      '式の書き方',
+      false,
+      list(
+        [code('2x^2 - 3x + 1'), ' 掛け算の * は省略できます'],
+        [code('sin(x)'), ' はラジアン。pgfplots 用に ', code('sin(deg(x))'), ' へ自動で変換します'],
+        [code('sqrt, abs, exp, ln, log10, pi, e'), ' などが使えます'],
+        [code('|x|'), ' は絶対値、', code('e^x'), ' は指数関数'],
+      ),
+    ),
+    common(),
+  ],
+  math: () => [
+    topic(
+      'ブロック',
+      true,
+      h('p', { class: 'muted' }, '左のツールバーでブロックを追加します。ブロックの種類は後から変えられます'),
+      list(...Object.values(BLOCK_KINDS).map((k) => [h('strong', null, k.label), `: ${k.hint}`])),
+    ),
+    topic(
+      '数式の入れ方',
+      false,
+      list(
+        '右のパネルの記号ボタンを押すと、カーソル位置に分数・根号・総和・行列などが入ります。□ の空欄は Tab や矢印キーで移動して書き込みます',
+        ['数式の中で ', code('x^2'), '、', code('a/b'), '、', code('sqrt'), '、', code('pi'), '、', code('<='), ' のように打っても形になります。行列の行・列の追加は数式を右クリックしたメニューから'],
+        ['文章の中に数式を入れるには、文章のカーソル位置で記号ボタンか「文中に数式を挿入」(', kbd('Alt+='), ') を押します。数式の端で矢印キー (または Esc / Enter) で文章に戻ります'],
+        '複数行の数式は Enter で次の行、空の行で Backspace なら行を削除。各行の最初の = (≤ などでも可) で位置をそろえます',
+      ),
+    ),
+    common(),
+  ],
+};
+
+/** ヘルプの中身 (モードごと) */
+export function helpContent(mode) {
+  const title = { figure: '平面図形', solid: '立体図形', graph: 'グラフ', math: '数式' }[mode];
+  return [h('div', { class: 'help-title' }, `ヘルプ — ${title}`), ...CONTENT[mode]()];
+}

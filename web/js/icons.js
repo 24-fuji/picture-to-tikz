@@ -44,6 +44,7 @@ export const ICONS = {
   unlock: icon('<rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 5.8-1"/>'),
   panelOpen: icon('<rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M12.5 3.5v13M8.5 8l-2 2 2 2"/>'),
   panelClose: icon('<rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M12.5 3.5v13M6.5 8l2 2-2 2"/>'),
+  help: icon('<circle cx="10" cy="10" r="7.5"/><path d="M7.8 7.7a2.3 2.3 0 0 1 4.4.9c0 1.6-2.2 2-2.2 3.4"/><circle cx="10" cy="14.4" r="0.9" fill="currentColor" stroke="none"/>'),
   undo: icon('<path d="M7.5 5L4 8.5 7.5 12"/><path d="M4 8.5h8a4 4 0 0 1 0 8H9"/>'),
   redo: icon('<path d="M12.5 5L16 8.5 12.5 12"/><path d="M16 8.5H8a4 4 0 0 0 0 8h3"/>'),
   copy: icon('<rect x="7" y="7" width="9.5" height="9.5" rx="1.5"/><path d="M13 7V4.8A1.3 1.3 0 0 0 11.7 3.5H4.8A1.3 1.3 0 0 0 3.5 4.8v6.9A1.3 1.3 0 0 0 4.8 13H7"/>'),
@@ -75,5 +76,4 @@ export const ICONS = {
   settings: icon('<circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/>'),
   code: icon('<path d="M7 6l-4 4 4 4M13 6l4 4-4 4"/>'),
   image: icon('<rect x="3" y="4" width="14" height="12" rx="1.5"/><circle cx="7.5" cy="8.5" r="1.5"/><path d="M3.5 15l4.5-4.5 3 3 2-2 3.5 3.5"/>'),
-  split: icon('<rect x="3" y="3.5" width="14" height="13" rx="1.5"/><path d="M3 10h14"/>'),
 };

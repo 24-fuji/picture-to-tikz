@@ -12,7 +12,7 @@ import { createGraphDoc, SERIES_TYPES } from './graph/model.js';
 import { GraphEditor } from './graph/editor.js';
 import { GraphInspector } from './graph/inspector.js';
 import { generateGraph } from './graph/pgfplots.js';
-import { createMathDoc, BLOCK_KINDS } from './math/model.js';
+import { createMathDoc, localizeMathDoc, BLOCK_KINDS } from './math/model.js';
 import { MathEditor } from './math/editor.js';
 import { generateMath } from './math/latex.js';
 import { createSolidDoc, displayName as solidName, category as solidCategory } from './solid/model.js';
@@ -20,6 +20,7 @@ import { SolidEditor, SOLID_TOOLS, SOLID_TOOL_GROUPS } from './solid/editor.js';
 import { SolidInspector } from './solid/inspector.js';
 import { generateSolid } from './solid/tikz.js';
 import { OutputPane } from './output.js';
+import { helpContent } from './help.js';
 import { FIGURE_SAMPLES, GRAPH_SAMPLES, SOLID_SAMPLES } from './samples.js';
 
 const DOC_KEY = 'picture-to-tikz:doc:v1';
@@ -53,7 +54,7 @@ function initialState() {
       figure: migrateFigure(saved.figure),
       solid: validSolid(saved.solid) ? saved.solid : SOLID_SAMPLES[0].build(),
       graph: saved.graph,
-      math: validMath(saved.math) ? saved.math : createMathDoc(),
+      math: validMath(saved.math) ? localizeMathDoc(saved.math) : createMathDoc(),
     };
   }
   // 初回はサンプルを表示してできることが分かるようにする (数式は空から)
@@ -284,6 +285,7 @@ function openToolMenu(gi) {
 }
 
 function setMode(mode) {
+  closeMenus();
   ui.mode = mode;
   saveUi();
   document.body.dataset.mode = mode;
@@ -383,7 +385,7 @@ function openFile(file) {
     try {
       const data = JSON.parse(reader.result);
       if (data.app !== 'picture-to-tikz' || !data.figure?.elements || !data.graph?.series) throw new Error('形式が違います');
-      store.replace({ figure: migrateFigure(data.figure), solid: validSolid(data.solid) ? data.solid : createSolidDoc(), graph: data.graph, math: validMath(data.math) ? data.math : createMathDoc() });
+      store.replace({ figure: migrateFigure(data.figure), solid: validSolid(data.solid) ? data.solid : createSolidDoc(), graph: data.graph, math: validMath(data.math) ? localizeMathDoc(data.math) : createMathDoc() });
       figure.setSelection([]);
       solid.setSelection([]);
       graph.select(null);
@@ -417,6 +419,23 @@ function buildHeader() {
       menu.hidden = !open;
     },
   }, icon('sample'), 'サンプル');
+  // ヘルプ: 押したときだけ、そのモードの使い方を展開する
+  const helpBtn = h('button', {
+    type: 'button',
+    class: 'btn ghost',
+    title: '使い方',
+    'aria-haspopup': 'dialog',
+    onclick: (e) => {
+      e.stopPropagation();
+      const panel = $('#help-panel');
+      const open = panel.hidden;
+      closeMenus();
+      if (!open) return;
+      panel.replaceChildren(...helpContent(ui.mode));
+      panel.hidden = false;
+      panel.scrollTop = 0;
+    },
+  }, icon('help'), 'ヘルプ');
   $('#header-actions').replaceChildren(
     h('button', { type: 'button', id: 'btn-undo', class: 'btn ghost icon-only', title: '元に戻す (Ctrl+Z)', onclick: undo }, icon('undo')),
     h('button', { type: 'button', id: 'btn-redo', class: 'btn ghost icon-only', title: 'やり直す (Ctrl+Shift+Z / Ctrl+Y)', onclick: redo }, icon('redo')),
@@ -425,6 +444,8 @@ function buildHeader() {
     h('button', { type: 'button', class: 'btn ghost', title: '新しく始める', onclick: newDocument }, icon('file'), '新規'),
     h('button', { type: 'button', class: 'btn ghost', title: '保存したファイル (.json) を開く', onclick: () => fileInput.click() }, icon('open'), '開く'),
     h('button', { type: 'button', class: 'btn ghost', title: '作業内容を .json で保存 (再編集用)', onclick: saveFile }, icon('save'), '保存'),
+    h('span', { class: 'divider' }),
+    h('div', { class: 'menu-anchor' }, helpBtn, h('div', { id: 'help-panel', class: 'menu help-panel', hidden: true })),
     fileInput,
   );
   document.addEventListener('click', (e) => {
@@ -535,6 +556,11 @@ function isTyping(e) {
 }
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && [...document.querySelectorAll('.menu')].some((m) => !m.hidden)) {
+    closeMenus();
+    e.preventDefault();
+    return;
+  }
   if (isTyping(e)) {
     if (e.key === 'Enter' && e.target.tagName === 'INPUT' && DRAW_MODES.includes(ui.mode)) (ui.mode === 'solid' ? solid : figure).svg.focus();
     if (e.key === 'Escape') e.target.blur();

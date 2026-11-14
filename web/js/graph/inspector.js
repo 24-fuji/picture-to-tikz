@@ -279,17 +279,6 @@ export class GraphInspector {
           ],
         })),
       ),
-      section(
-        '式の書き方',
-        h(
-          'ul',
-          { class: 'tips' },
-          h('li', null, h('code', null, '2x^2 - 3x + 1'), '  掛け算の * は省略可'),
-          h('li', null, h('code', null, 'sin(x)'), ' はラジアン。pgfplots 用に ', h('code', null, 'sin(deg(x))'), ' へ自動変換'),
-          h('li', null, h('code', null, 'sqrt, abs, exp, ln, log10, pi, e'), ' などが使えます'),
-          h('li', null, h('code', null, '|x|'), ' は絶対値、', h('code', null, 'e^x'), ' は指数関数'),
-        ),
-      ),
     ];
   }
 }
