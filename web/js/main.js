@@ -3,8 +3,8 @@
 import { h, debounce, download, toast } from './util.js';
 import { ICONS } from './icons.js';
 import { Store } from './store.js';
-import { createFigureDoc } from './figure/model.js';
-import { FigureEditor, TOOLS } from './figure/editor.js';
+import { createFigureDoc, migrateFigure } from './figure/model.js';
+import { FigureEditor, TOOLS, TOOL_GROUPS } from './figure/editor.js';
 import { FigureInspector } from './figure/inspector.js';
 import { LayersPanel } from './figure/layers.js';
 import { generateFigure } from './figure/tikz.js';
@@ -43,7 +43,7 @@ const validMath = (m) => Array.isArray(m?.blocks) && m.settings;
 
 function initialState() {
   const saved = loadJSON(DOC_KEY);
-  if (saved?.figure?.elements && saved?.graph?.series) return { figure: saved.figure, graph: saved.graph, math: validMath(saved.math) ? saved.math : createMathDoc() };
+  if (saved?.figure?.elements && saved?.graph?.series) return { figure: migrateFigure(saved.figure), graph: saved.graph, math: validMath(saved.math) ? saved.math : createMathDoc() };
   // 初回はサンプルを表示してできることが分かるようにする (数式は空から)
   return { figure: FIGURE_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: createMathDoc() };
 }
@@ -142,29 +142,7 @@ store.subscribe(() => {
 function renderToolbar() {
   const bar = $('#toolbar');
   if (ui.mode === 'figure') {
-    const groups = [['select'], ['point', 'segment', 'arrow'], ['triangle', 'polygon', 'polyline', 'curve'], ['rect', 'circle', 'ellipse'], ['angle', 'text']];
-    bar.replaceChildren(
-      ...groups.map((ids) =>
-        h(
-          'div',
-          { class: 'tool-group' },
-          ids.map((id) => {
-            const t = TOOLS.find((x) => x.id === id);
-            return h('button', {
-              type: 'button',
-              class: `tool${figure.tool === id ? ' active' : ''}`,
-              title: `${t.label} (${t.key})\n${t.hint}`,
-              'aria-label': t.label,
-              innerHTML: ICONS[id],
-              onclick: () => {
-                figure.setTool(id);
-                figure.svg.focus();
-              },
-            });
-          }),
-        ),
-      ),
-    );
+    bar.replaceChildren(h('div', { class: 'tool-group' }, TOOL_GROUPS.map(toolGroupButton)));
   } else if (ui.mode === 'math') {
     bar.replaceChildren(
       h(
@@ -186,6 +164,71 @@ function renderToolbar() {
       ),
     );
   }
+}
+
+/**
+ * 図モードのツールボタン. GeoGebra と同じく、関連するツールを 1 つのボタンにまとめ、
+ * 押すと一覧 (中点・交点など) が開く. ボタンには最後に使ったツールを出す.
+ */
+const lastTool = {};
+function toolGroupButton(group, gi) {
+  const current = group.tools.includes(figure.tool) ? figure.tool : lastTool[gi] || group.tools[0];
+  const t = TOOLS.find((x) => x.id === current);
+  const many = group.tools.length > 1;
+  const choose = (id) => {
+    lastTool[gi] = id;
+    figure.setTool(id);
+    figure.svg.focus();
+  };
+  const btn = h('button', {
+    type: 'button',
+    class: `tool${group.tools.includes(figure.tool) ? ' active' : ''}${many ? ' has-more' : ''}`,
+    title: `${t.label} (${t.key})\n${t.hint}${many ? `\n(押すと「${group.label}」のほかのツールも選べます)` : ''}`,
+    'aria-label': t.label,
+    innerHTML: ICONS[current],
+    onclick: (e) => {
+      e.stopPropagation();
+      choose(current);
+      if (many) openToolMenu(gi);
+    },
+  });
+  if (!many) return btn;
+  const menu = h(
+    'div',
+    { class: 'menu tool-menu', hidden: true, dataset: { group: gi } },
+    h('div', { class: 'menu-title' }, group.label),
+    group.tools.map((id) => {
+      const x = TOOLS.find((y) => y.id === id);
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: `menu-item tool-item${figure.tool === id ? ' active' : ''}`,
+          title: x.hint,
+          onclick: (e) => {
+            e.stopPropagation();
+            closeMenus();
+            choose(id);
+          },
+        },
+        h('span', { class: 'icon', innerHTML: ICONS[id] }),
+        h('span', { class: 'tool-item-label' }, x.label),
+        x.key ? h('kbd', null, x.key) : null,
+      );
+    }),
+  );
+  return h('div', { class: 'menu-anchor tool-anchor' }, btn, menu);
+}
+
+/** ツールの一覧をボタンの右に開く (ツールバーはスクロールするので fixed で置く) */
+function openToolMenu(gi) {
+  closeMenus();
+  const menu = document.querySelector(`#toolbar .tool-menu[data-group="${gi}"]`);
+  if (!menu) return;
+  const r = menu.previousElementSibling.getBoundingClientRect();
+  menu.style.left = `${r.right + 6}px`;
+  menu.style.top = `${r.top}px`;
+  menu.hidden = false;
 }
 
 function setMode(mode) {
@@ -279,7 +322,7 @@ function openFile(file) {
     try {
       const data = JSON.parse(reader.result);
       if (data.app !== 'picture-to-tikz' || !data.figure?.elements || !data.graph?.series) throw new Error('形式が違います');
-      store.replace({ figure: data.figure, graph: data.graph, math: validMath(data.math) ? data.math : createMathDoc() });
+      store.replace({ figure: migrateFigure(data.figure), graph: data.graph, math: validMath(data.math) ? data.math : createMathDoc() });
       figure.setSelection([]);
       graph.select(null);
       math.select(null);

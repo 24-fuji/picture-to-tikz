@@ -448,6 +448,51 @@ body[data-mode='math'] .not-math {
   color: var(--accent);
 }
 
+/* ほかのツールもまとめたボタン: 右下の小さな三角で示す */
+.tool.has-more {
+  position: relative;
+}
+
+.tool.has-more::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  border: 3px solid transparent;
+  border-right-color: currentColor;
+  border-bottom-color: currentColor;
+  opacity: 0.6;
+}
+
+.tool-menu {
+  position: fixed;
+  right: auto;
+  min-width: 210px;
+}
+
+.tool-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool-item.active {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.tool-item-label {
+  flex: 1;
+}
+
+.tool-item kbd {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
 /* ---------------- キャンバス ---------------- */
 
 .stage {
@@ -543,6 +588,46 @@ body[data-mode='math'] .not-math {
   fill: var(--accent);
 }
 
+/* 点を打たない点 (TikZ には出ない、編集用の印) */
+.canvas .ghost-point {
+  fill: #fff;
+  stroke: #6b7280;
+  stroke-width: 1.2;
+}
+
+/* 中点・交点など、ほかの図形から決まる点 */
+.canvas .el-point.dependent circle {
+  stroke: #6b7280;
+}
+
+.canvas .el-point.dependent .ghost-point {
+  fill: #d1d5db;
+}
+
+.canvas .sel-obj path,
+.canvas .sel-obj circle,
+.canvas .sel-obj rect,
+.canvas .sel-obj ellipse,
+.canvas .hover-obj path,
+.canvas .hover-obj circle,
+.canvas .hover-obj rect,
+.canvas .hover-obj ellipse {
+  fill: none !important;
+  stroke: var(--accent) !important;
+  stroke-width: 5px !important;
+  stroke-dasharray: none !important;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.canvas .sel-obj {
+  opacity: 0.4;
+}
+
+.canvas .hover-obj {
+  opacity: 0.22;
+}
+
 .canvas .rubber {
   fill: rgb(79 70 229 / 8%);
   stroke: var(--accent);
@@ -562,6 +647,16 @@ body[data-mode='math'] .not-math {
 .canvas .snap-grid {
   stroke: rgb(79 70 229 / 45%);
   r: 3;
+}
+
+/* 図形上の点 / 交点になる位置 */
+.canvas .snap-on {
+  stroke: #0891b2;
+}
+
+.canvas .snap-intersect {
+  stroke: #ea580c;
+  stroke-width: 2;
 }
 
 .canvas-controls {
@@ -1005,6 +1100,17 @@ textarea:focus {
   grid-template-columns: 18px 62px 62px minmax(0, 1fr) 24px;
   align-items: center;
   gap: 4px;
+}
+
+.vertex-table.names .vt-head,
+.vertex-table.names .vt-row {
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+
+.definition {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .vt-head {

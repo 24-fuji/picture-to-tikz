@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { detectTextMode, labelToTeX, evalColor, ColorRegistry, directionToPosition } from '../web/js/tex.js';
 import { parseExpr, toPgf, toTeX, compileJS, analyze } from '../web/js/graph/expr.js';
-import { createFigureDoc, createElement, vertexLabelPosition, edgeLabelPosition, angleGeometry } from '../web/js/figure/model.js';
+import { createFigureDoc, createElement, freePoint, vertexLabelPosition, edgeLabelPosition, angleGeometry, resolveFigure, withDependents, migrateFigure, nextPointLabel } from '../web/js/figure/model.js';
 import { generateFigure } from '../web/js/figure/tikz.js';
 import { createGraphDoc, createSeries, tickStep } from '../web/js/graph/model.js';
 import { generateGraph } from '../web/js/graph/pgfplots.js';
@@ -73,6 +73,19 @@ test('式のエラー', () => {
   }
 });
 
+/** テスト用: 点を作って文書に入れ、id を返す */
+function figureDoc() {
+  const doc = createFigureDoc();
+  const add = (el) => {
+    doc.elements.push(el);
+    return el.id;
+  };
+  const P = (x, y, props = {}) => add(freePoint(x, y, { dot: false, ...props }));
+  return { doc, add, P };
+}
+
+const near = (p, x, y) => Math.abs(p.x - x) < 1e-9 && Math.abs(p.y - y) < 1e-9;
+
 test('三角形: 名前付き座標・辺ラベル・外向きの頂点ラベル', () => {
   const pts = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 3 }];
   assert.equal(edgeLabelPosition(pts, 0, true), 'below');
@@ -82,8 +95,9 @@ test('三角形: 名前付き座標・辺ラベル・外向きの頂点ラベル
   const cw = [...pts].reverse();
   assert.equal(edgeLabelPosition(cw, 1, true), 'below');
 
-  const doc = createFigureDoc();
-  doc.elements.push(createElement('polygon', { points: pts, vertexLabels: ['A', 'B', 'C'], edgeLabels: ['4', '', ''] }));
+  const { doc, add, P } = figureDoc();
+  const ids = [P(0, 0, { label: 'A' }), P(4, 0, { label: 'B' }), P(4, 3, { label: 'C' })];
+  add(createElement('polygon', { points: ids, edgeLabels: ['4', '', ''] }));
   const { code } = generateFigure(doc);
   assert.match(code, /\\coordinate \(A\) at \(0,0\);/);
   assert.match(code, /\\draw \(A\) -- node\[below\] \{\$4\$\} \(B\) -- \(C\) -- cycle;/);
@@ -91,16 +105,111 @@ test('三角形: 名前付き座標・辺ラベル・外向きの頂点ラベル
 });
 
 test('非表示のレイヤーは出力しない / 重なり順 = コードの順', () => {
-  const doc = createFigureDoc();
-  doc.elements.push(createElement('circle', { r: 1 }), createElement('point', { x: 1, y: 1, visible: false }), createElement('text', { text: 'x' }));
+  const { doc, add, P } = figureDoc();
+  const O = P(0, 0);
+  const R = P(1, 0);
+  add(createElement('circle', { def: { kind: 'center', c: O, p: R } }));
+  add(freePoint(1, 1, { visible: false }));
+  add(createElement('text', { text: 'x' }));
   const { code, ranges } = generateFigure(doc);
   assert.ok(!code.includes('circle[radius=2pt]'));
+  assert.match(code, /\\draw \(0,0\) circle\[radius=1\];/);
   assert.ok(code.indexOf('circle[radius=1]') < code.indexOf('{$x$}'));
   assert.equal(ranges.length, 2);
 });
 
+test('作図: 中点・垂線・交点・接線は元の点に追従する', () => {
+  const { doc, add, P } = figureDoc();
+  const A = P(0, 0);
+  const B = P(4, 0);
+  const AB = add(createElement('segment', { a: A, b: B }));
+  const M = add(createElement('point', { def: { kind: 'mid', a: A, b: B } }));
+  const perp = add(createElement('line', { def: { kind: 'perp', ref: AB, p: M } }));
+  const circle = add(createElement('circle', { def: { kind: 'center', c: A, p: M } }));
+  const X = add(createElement('point', { def: { kind: 'intersect', o1: perp, o2: circle, idx: 0 } }));
+  const on = add(createElement('point', { def: { kind: 'on', obj: circle, t: Math.PI / 2 } }));
+  const tan = add(createElement('line', { def: { kind: 'tangent', circle, p: on, idx: 0 } }));
+  let geo = resolveFigure(doc);
+  assert.ok(near(geo.get(M), 2, 0));
+  assert.ok(near(geo.get(X), 2, 0)); // 垂線は円に M で接する
+  assert.ok(near(geo.get(on), 0, 2));
+  assert.ok(Math.abs(geo.get(tan).d.y) < 1e-9); // (0, 2) での接線は水平
+
+  // B を動かすと、中点・垂線・円・交点がすべて追従する
+  doc.elements.find((el) => el.id === B).def.x = 6;
+  geo = resolveFigure(doc);
+  assert.ok(near(geo.get(M), 3, 0));
+  assert.equal(geo.get(circle).r, 3);
+  assert.ok(near(geo.get(X), 3, 0));
+
+  // 平行線どうしの交点は決まらない
+  const par = add(createElement('line', { def: { kind: 'parallel', ref: AB, p: on } }));
+  const none = add(createElement('point', { def: { kind: 'intersect', o1: AB, o2: par, idx: 0 } }));
+  assert.equal(resolveFigure(doc).get(none), null);
+
+  // 点を消すと、それに依存する図形も消える
+  assert.deepEqual([...withDependents(doc, [M])].sort(), [M, perp, circle, X, on, tan, par, none].sort());
+});
+
+test('作図: 正多角形・3 点を通る円・角の二等分線', () => {
+  const { doc, add, P } = figureDoc();
+  const A = P(0, 0);
+  const B = P(1, 0);
+  const C = add(createElement('point', { def: { kind: 'regular', a: A, b: B, n: 4, k: 2 } }));
+  const D = add(createElement('point', { def: { kind: 'regular', a: A, b: B, n: 4, k: 3 } }));
+  const circ = add(createElement('circle', { def: { kind: 'three', a: A, b: B, c: C } }));
+  const bis = add(createElement('line', { def: { kind: 'anglebisector', a: B, o: A, b: D } }));
+  const geo = resolveFigure(doc);
+  assert.ok(near(geo.get(C), 1, 1));
+  assert.ok(near(geo.get(D), 0, 1));
+  assert.ok(near(geo.get(circ).c, 0.5, 0.5));
+  assert.ok(Math.abs(geo.get(bis).d.x - Math.SQRT1_2) < 1e-9);
+});
+
+test('TikZ: 名前のない点は 2 つ以上の図形で共有するときだけ \\coordinate にする', () => {
+  const { doc, add, P } = figureDoc();
+  const A = P(0, 0);
+  const B = P(2, 0);
+  const C = P(2, 2);
+  add(createElement('segment', { a: A, b: B }));
+  add(createElement('segment', { a: B, b: C }));
+  const { code } = generateFigure(doc, { comments: false });
+  assert.match(code, /\\coordinate \(P1\) at \(2,0\);/);
+  assert.match(code, /\\draw \(0,0\) -- \(P1\);/);
+  assert.match(code, /\\draw \(P1\) -- \(2,2\);/);
+});
+
+test('点の名前は A, B, … の空いているもの', () => {
+  const { doc, P } = figureDoc();
+  P(0, 0, { label: 'A' });
+  P(0, 0, { label: 'C' });
+  assert.equal(nextPointLabel(doc), 'B');
+  assert.equal(nextPointLabel(doc, new Set(['B'])), 'D');
+});
+
+test('古い形式 (座標を持つ図形) の読み込み', () => {
+  const old = {
+    settings: { gridSize: 0.5, snap: true, showGrid: true, showAxes: true, scale: 1 },
+    elements: [
+      { id: 's', type: 'polygon', name: '', visible: true, locked: false, style: createElement('segment').style, points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 3 }], closed: true, smooth: false, vertexLabels: ['A', 'B', 'C'], edgeLabels: ['4', '', ''], labelMode: 'auto' },
+      { id: 'g', type: 'angle', name: '', visible: true, locked: false, style: createElement('segment').style, a: { x: 4, y: 0 }, o: { x: 0, y: 0 }, b: { x: 4, y: 3 }, radius: 0.5, kind: 'arc', label: '', labelMode: 'auto' },
+      { id: 'c', type: 'circle', name: '', visible: true, locked: false, style: createElement('segment').style, c: { x: 0, y: 0 }, r: 1 },
+    ],
+  };
+  const doc = migrateFigure(old);
+  assert.equal(doc.version, 2);
+  // 同じ座標は 1 つの点になる (三角形の頂点 3 つだけ)
+  assert.equal(doc.elements.filter((el) => el.type === 'point').length, 3);
+  const angle = doc.elements.find((el) => el.id === 'g');
+  const tri = doc.elements.find((el) => el.id === 's');
+  assert.equal(angle.o, tri.points[0]);
+  assert.equal(doc.elements.find((el) => el.id === 'c').def.c, tri.points[0]);
+  assert.match(generateFigure(doc).code, /\\draw \(A\) -- node\[below\] \{\$4\$\} \(B\) -- \(C\) -- cycle;/);
+  assert.equal(migrateFigure(doc), doc);
+});
+
 test('角度マーク: 反時計回りの開始角・終了角', () => {
-  const g = angleGeometry(createElement('angle', { a: { x: 1, y: 0 }, o: { x: 0, y: 0 }, b: { x: 0, y: 1 } }));
+  const g = angleGeometry({ a: { x: 1, y: 0 }, o: { x: 0, y: 0 }, b: { x: 0, y: 1 }, radius: 0.5 });
   assert.equal(g.start, 0);
   assert.equal(g.end, 90);
 });

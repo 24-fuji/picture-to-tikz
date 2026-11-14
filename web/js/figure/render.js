@@ -15,10 +15,13 @@ import {
   angleGeometry,
   angleLabelPoint,
   rightAngleCorners,
-  vertexLabelPosition,
   edgeLabelPosition,
   segmentLabelPosition,
+  pointLabelPosition,
+  smoothControls,
+  clipLine,
 } from './model.js';
+import { LINE_LABEL_AT, lineLabelPosition } from './tikz.js';
 
 export const PT_PER_UNIT = 28.4528; // 1cm = 28.45pt
 
@@ -157,26 +160,11 @@ function arrowHeads(pts, style, view) {
   return out;
 }
 
-/** TikZ の plot[smooth] と同じ作りの曲線 */
-function smoothPath(pts, closed, tension = 0.5) {
-  const n = pts.length;
-  if (n < 3) return `M${pts.map((p) => `${p.x},${p.y}`).join(' L')}`;
-  // pgf の plot handler と同じ係数 (support = p ± 0.2775·tension·(p[i+1] − p[i−1]))
-  const k = 0.2775 * tension;
-  // 開いた曲線の端点では片側の差分で近似する
-  const get = (i) => (closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
-  let d = `M${pts[0].x},${pts[0].y}`;
-  const segs = closed ? n : n - 1;
-  for (let i = 0; i < segs; i++) {
-    const p0 = get(i - 1);
-    const p1 = get(i);
-    const p2 = get(i + 1);
-    const p3 = get(i + 2);
-    const c1 = { x: p1.x + (p2.x - p0.x) * k, y: p1.y + (p2.y - p0.y) * k };
-    const c2 = { x: p2.x - (p3.x - p1.x) * k, y: p2.y - (p3.y - p1.y) * k };
-    d += ` C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}`;
-  }
-  return closed ? `${d} Z` : d;
+/** TikZ の plot[smooth] と同じ作りの曲線 (画面座標の点列) */
+function smoothPath(pts, closed) {
+  if (pts.length < 3) return `M${pts.map((p) => `${p.x},${p.y}`).join(' L')}`;
+  const d = smoothControls(pts, closed).map(({ c1, c2, p3 }) => ` C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y}`);
+  return `M${pts[0].x},${pts[0].y}${d.join('')}${closed ? ' Z' : ''}`;
 }
 
 const polyPath = (pts, closed) => `M${pts.map((p) => `${p.x},${p.y}`).join(' L')}${closed ? ' Z' : ''}`;
@@ -186,66 +174,82 @@ function labelColor(el) {
 }
 
 /**
- * 要素を描画する. 戻り値 { node, boxes } の boxes はラベルの画面上の矩形 (クリック判定用)
+ * 要素を描画する. g は resolveFigure で求めた現在の形, fig は { doc, geo, extent }.
+ * 戻り値 { node, boxes } の boxes はラベルの画面上の矩形 (クリック判定用)
  */
-export function renderElement(el, view) {
-  const g = s('g', { 'data-id': el.id, class: 'el' });
+export function renderElement(el, g, view, fig) {
+  const node = s('g', { 'data-id': el.id, class: `el el-${el.type}` });
   const boxes = [];
+  if (!g) return { node, boxes };
   const fontPx = fontSizePt('normalsize') * view.ptPx;
   const addLabel = (tex, anchorWorld, pos, px = fontPx, extra = {}) => {
     if (!tex) return;
     const lbl = renderLabel(tex, view.toScreen(anchorWorld), pos, px, labelColor(el), extra);
-    g.append(lbl.node);
+    node.append(lbl.node);
     boxes.push(lbl.box);
   };
+  const line = (a, b) => s('path', { d: `M${a.x},${a.y} L${b.x},${b.y}`, fill: 'none', ...strokeAttrs(el.style, view) });
 
   switch (el.type) {
     case 'point': {
-      const c = view.toScreen(el);
-      const r = Math.max(2, el.size * view.ptPx);
+      const c = view.toScreen(g);
       const color = labelColor(el);
-      g.append(
-        s('circle', {
-          cx: c.x,
-          cy: c.y,
-          r,
-          fill: el.hollow ? '#fff' : color,
-          stroke: el.hollow ? color : 'none',
-          'stroke-width': el.hollow ? Math.max(1, 0.4 * view.ptPx) : null,
-        }),
-      );
+      if (el.dot) {
+        const r = Math.max(2, el.size * view.ptPx);
+        node.append(
+          s('circle', {
+            cx: c.x,
+            cy: c.y,
+            r,
+            fill: el.hollow ? '#fff' : color,
+            stroke: el.hollow ? color : 'none',
+            'stroke-width': el.hollow ? Math.max(1, 0.4 * view.ptPx) : null,
+          }),
+        );
+      } else {
+        // 点を打たない点も、編集できるよう画面にだけ小さく出す (TikZ には出ない)
+        node.append(s('circle', { cx: c.x, cy: c.y, r: 3, class: 'ghost-point' }));
+      }
       // TikZ ではノードは円の中心から配置される
-      addLabel(labelToTeX(el.label, el.labelMode), el, el.labelPos);
+      addLabel(labelToTeX(el.label, el.labelMode), g, pointLabelPosition(fig.doc, fig.geo, el));
+      if (el.def.kind !== 'free' && el.def.kind !== 'on') node.classList.add('dependent');
       break;
     }
     case 'segment': {
-      const a = view.toScreen(el.p1);
-      const b = view.toScreen(el.p2);
-      g.append(s('path', { d: `M${a.x},${a.y} L${b.x},${b.y}`, fill: 'none', ...strokeAttrs(el.style, view) }));
-      g.append(...arrowHeads([a, b], el.style, view));
+      const a = view.toScreen(g.p1);
+      const b = view.toScreen(g.p2);
+      node.append(line(a, b), ...arrowHeads([a, b], el.style, view));
       const lab = labelToTeX(el.label, el.labelMode);
       if (lab) {
-        const mid = { x: (el.p1.x + el.p2.x) / 2, y: (el.p1.y + el.p2.y) / 2 };
+        const mid = { x: (g.p1.x + g.p2.x) / 2, y: (g.p1.y + g.p2.y) / 2 };
         if (el.sloped) {
-          let ang = (Math.atan2(el.p2.y - el.p1.y, el.p2.x - el.p1.x) * 180) / Math.PI;
+          let ang = (Math.atan2(g.p2.y - g.p1.y, g.p2.x - g.p1.x) * 180) / Math.PI;
           if (ang > 90) ang -= 180;
           if (ang < -90) ang += 180;
           const pos = el.labelPos === 'auto' ? 'above' : el.labelPos;
           // sloped: 線に沿って回転. 位置は線の法線方向
           const lbl = renderLabel(lab, view.toScreen(mid), pos, fontPx, labelColor(el), { rotate: ang });
-          g.append(lbl.node);
+          node.append(lbl.node);
           boxes.push(lbl.box);
         } else {
-          addLabel(lab, mid, segmentLabelPosition(el));
+          addLabel(lab, mid, segmentLabelPosition(el, g));
         }
       }
       break;
     }
+    case 'line': {
+      const ends = clipLine(g, fig.extent);
+      if (!ends) break;
+      const [a, b] = ends.map((p) => view.toScreen(p));
+      node.append(line(a, b), ...arrowHeads([a, b], el.style, view));
+      const at = { x: ends[0].x + (ends[1].x - ends[0].x) * LINE_LABEL_AT, y: ends[0].y + (ends[1].y - ends[0].y) * LINE_LABEL_AT };
+      addLabel(labelToTeX(el.label, el.labelMode), at, lineLabelPosition(ends));
+      break;
+    }
     case 'polygon': {
-      if (!el.points.length) break;
-      const pts = el.points.map((p) => view.toScreen(p));
+      const pts = g.pts.map((p) => view.toScreen(p));
       const d = el.smooth ? smoothPath(pts, el.closed) : polyPath(pts, el.closed);
-      g.append(
+      node.append(
         s('path', {
           d,
           ...strokeAttrs(el.style, view),
@@ -253,25 +257,22 @@ export function renderElement(el, view) {
           'stroke-linejoin': 'miter',
         }),
       );
-      if (!el.closed) g.append(...arrowHeads(pts, el.style, view));
-      if (el.points.length >= 2) {
-        el.points.forEach((p, i) => {
-          addLabel(labelToTeX(el.vertexLabels[i], el.labelMode), p, vertexLabelPosition(el.points, i, el.closed));
-          const edges = el.closed ? el.points.length : el.points.length - 1;
-          const lab = labelToTeX(el.edgeLabels[i], el.labelMode);
-          if (lab && i < edges && !el.smooth) {
-            const q = el.points[(i + 1) % el.points.length];
-            addLabel(lab, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, edgeLabelPosition(el.points, i, el.closed));
-          }
-        });
+      if (!el.closed) node.append(...arrowHeads(pts, el.style, view));
+      if (!el.smooth) {
+        const edges = el.closed ? g.pts.length : g.pts.length - 1;
+        for (let i = 0; i < edges; i++) {
+          const p = g.pts[i];
+          const q = g.pts[(i + 1) % g.pts.length];
+          addLabel(labelToTeX(el.edgeLabels[i], el.labelMode), { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, edgeLabelPosition(g.pts, i, el.closed));
+        }
       }
       break;
     }
     case 'rect': {
-      const a = view.toScreen(el.p1);
-      const b = view.toScreen(el.p2);
+      const a = view.toScreen(g.p1);
+      const b = view.toScreen(g.p2);
       const r = el.rounded ? el.rounded * view.ptPx : null;
-      g.append(
+      node.append(
         s('rect', {
           x: Math.min(a.x, b.x),
           y: Math.min(a.y, b.y),
@@ -285,32 +286,23 @@ export function renderElement(el, view) {
       break;
     }
     case 'circle': {
-      const c = view.toScreen(el.c);
-      g.append(s('circle', { cx: c.x, cy: c.y, r: el.r * view.ppu, ...strokeAttrs(el.style, view), ...fillAttrs(el.style) }));
+      const c = view.toScreen(g.c);
+      node.append(s('circle', { cx: c.x, cy: c.y, r: g.r * view.ppu, ...strokeAttrs(el.style, view), ...fillAttrs(el.style) }));
       break;
     }
     case 'ellipse': {
-      const c = view.toScreen(el.c);
-      g.append(
-        s('ellipse', {
-          cx: c.x,
-          cy: c.y,
-          rx: el.rx * view.ppu,
-          ry: el.ry * view.ppu,
-          ...strokeAttrs(el.style, view),
-          ...fillAttrs(el.style),
-        }),
-      );
+      const c = view.toScreen(g.c);
+      node.append(s('ellipse', { cx: c.x, cy: c.y, rx: g.rx * view.ppu, ry: g.ry * view.ppu, ...strokeAttrs(el.style, view), ...fillAttrs(el.style) }));
       break;
     }
     case 'angle': {
-      const o = view.toScreen(el.o);
+      const o = view.toScreen(g.o);
       if (el.kind === 'right') {
-        const [p1, p2, p3] = rightAngleCorners(el).map((p) => view.toScreen(p));
-        if (el.style.fill) g.append(s('path', { d: polyPath([o, p1, p2, p3], true), stroke: 'none', ...fillAttrs(el.style) }));
-        g.append(s('path', { d: polyPath([p1, p2, p3], false), fill: 'none', ...strokeAttrs(el.style, view) }));
+        const [p1, p2, p3] = rightAngleCorners(g).map((p) => view.toScreen(p));
+        if (el.style.fill) node.append(s('path', { d: polyPath([o, p1, p2, p3], true), stroke: 'none', ...fillAttrs(el.style) }));
+        node.append(s('path', { d: polyPath([p1, p2, p3], false), fill: 'none', ...strokeAttrs(el.style, view) }));
       } else {
-        const { start, end, r } = angleGeometry(el);
+        const { start, end, r } = angleGeometry(g);
         const arc = (radius) => {
           const R = radius * view.ppu;
           const sa = (start * Math.PI) / 180;
@@ -321,38 +313,32 @@ export function renderElement(el, view) {
           return { d: `M${p1.x},${p1.y} A${R},${R} 0 ${large} 0 ${p2.x},${p2.y}`, p1, p2 };
         };
         const main = arc(r);
-        if (el.style.fill) {
-          g.append(s('path', { d: `M${o.x},${o.y} L${main.d.slice(1)} Z`, stroke: 'none', ...fillAttrs(el.style) }));
-        }
-        g.append(s('path', { d: main.d, fill: 'none', ...strokeAttrs(el.style, view) }));
-        if (el.kind === 'double') {
-          g.append(s('path', { d: arc(Math.max(0.05, r - 0.08)).d, fill: 'none', ...strokeAttrs(el.style, view) }));
-        }
+        if (el.style.fill) node.append(s('path', { d: `M${o.x},${o.y} L${main.d.slice(1)} Z`, stroke: 'none', ...fillAttrs(el.style) }));
+        node.append(s('path', { d: main.d, fill: 'none', ...strokeAttrs(el.style, view) }));
+        if (el.kind === 'double') node.append(s('path', { d: arc(Math.max(0.05, r - 0.08)).d, fill: 'none', ...strokeAttrs(el.style, view) }));
         if (el.style.arrow !== 'none') {
           // 弧の端の接線方向に矢印を付ける
           const tangent = (p, deg, sign) => {
             const a = (deg * Math.PI) / 180;
             return { x: p.x + sign * Math.sin(a) * 10, y: p.y + sign * Math.cos(a) * 10 };
           };
-          const pts = [main.p1, tangent(main.p1, start, -1)];
-          const fake = [tangent(main.p2, end, 1), main.p2];
-          if (el.style.arrow === '->' || el.style.arrow === '<->') g.append(arrowHead(fake[1], fake[0], el.style, view));
-          if (el.style.arrow === '<-' || el.style.arrow === '<->') g.append(arrowHead(pts[0], pts[1], el.style, view));
+          if (el.style.arrow === '->' || el.style.arrow === '<->') node.append(arrowHead(main.p2, tangent(main.p2, end, 1), el.style, view));
+          if (el.style.arrow === '<-' || el.style.arrow === '<->') node.append(arrowHead(main.p1, tangent(main.p1, start, -1), el.style, view));
         }
       }
-      addLabel(labelToTeX(el.label, el.labelMode), angleLabelPoint(el), 'center');
+      addLabel(labelToTeX(el.label, el.labelMode), angleLabelPoint(el, g), 'center');
       break;
     }
     case 'text': {
       const tex = labelToTeX(el.text, el.mode);
       const px = fontSizePt(el.size) * view.ptPx;
-      addLabel(tex || ' ', { x: el.x, y: el.y }, el.pos, px, { rotate: el.rotate });
-      if (!tex) g.append(s('circle', { ...view.toScreen(el), r: 3, fill: '#aaa' }));
-      g.dataset.mode = resolveTextMode(el.text, el.mode);
+      addLabel(tex || ' ', g, el.pos, px, { rotate: el.rotate });
+      if (!tex) node.append(s('circle', { ...view.toScreen(g), r: 3, fill: '#aaa' }));
+      node.dataset.mode = resolveTextMode(el.text, el.mode);
       break;
     }
     default:
   }
-  if (!el.visible) g.setAttribute('display', 'none');
-  return { node: g, boxes };
+  if (!el.visible) node.setAttribute('display', 'none');
+  return { node, boxes };
 }

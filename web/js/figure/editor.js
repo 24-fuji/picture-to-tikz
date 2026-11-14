@@ -1,28 +1,85 @@
-// 図モードのキャンバス (SVG) エディタ: 描画ツール・選択・移動・スナップ・ズーム
+// 図モードのキャンバス (SVG) エディタ: 作図ツール・選択・移動・吸着・ズーム
+//
+// GeoGebra と同じく、座標は入力せずにクリックで作図する.
+// クリックした場所に既存の点があればその点、図形が交わるところなら交点、図形の上なら図形上の点、
+// それ以外なら自由な点を使う. 自由な点・図形上の点はドラッグで動かせ、依存する図形が追従する.
 
 import { s, dist, clamp } from '../util.js';
 import { View, renderElement } from './render.js';
-import { createElement, handles, moveHandle, translate, hitTest, snapTargets, bounds } from './model.js';
+import {
+  createElement,
+  resolveFigure,
+  figureExtent,
+  intersections,
+  project,
+  hitTest,
+  bounds,
+  isPath,
+  isLinear,
+  withDependents,
+  withAncestors,
+  movableRoots,
+  nextPointLabel,
+  angleGeometry,
+} from './model.js';
 
+const TWO_POINTS = [['point'], ['point']];
+const THREE_POINTS = [['point'], ['point'], ['point']];
+
+/**
+ * ツール. steps は各クリックで受け付けるもの:
+ *   point: 点 (既存の点 / 交点 / 図形上の点 / 自由な点), pos: ただの位置,
+ *   segment / linear (線分・直線) / circle / path (点を置ける図形): 既存の図形
+ * open: 点を好きなだけ置ける (Enter / ダブルクリック / 最初の点で確定), drag: ドラッグでも 2 点目を決められる
+ */
 export const TOOLS = [
-  { id: 'select', label: '選択・移動', key: 'V', hint: 'クリックで選択、ドラッグで移動。頂点の□をドラッグで変形。空白をドラッグで範囲選択' },
-  { id: 'point', label: '点', key: 'D', hint: 'クリックで点を置く' },
-  { id: 'segment', label: '線分', key: 'L', hint: 'ドラッグ (または 2 回クリック) で線分を引く' },
-  { id: 'arrow', label: '矢印', key: 'A', hint: 'ドラッグ (または 2 回クリック) で矢印を引く' },
-  { id: 'triangle', label: '三角形', key: 'T', hint: '3 つの頂点を順にクリック' },
-  { id: 'polygon', label: '多角形', key: 'G', hint: '頂点を順にクリック。最初の点をクリック / ダブルクリック / Enter で確定' },
-  { id: 'polyline', label: '折れ線', key: 'P', hint: '点を順にクリック。ダブルクリック / Enter で確定' },
-  { id: 'curve', label: '曲線', key: 'S', hint: '通過点を順にクリック。ダブルクリック / Enter で確定 (なめらかな曲線になります)' },
-  { id: 'rect', label: '長方形', key: 'R', hint: 'ドラッグで長方形' },
-  { id: 'circle', label: '円', key: 'C', hint: '中心からドラッグして半径を決める' },
-  { id: 'ellipse', label: '楕円', key: 'E', hint: '中心からドラッグして大きさを決める' },
-  { id: 'angle', label: '角度マーク', key: 'N', hint: '∠AOB の順に A → 頂点 O → B をクリック (頂点に吸着します)' },
-  { id: 'text', label: '文字・数式', key: 'X', hint: 'クリックした位置に文字や数式を置く' },
+  { id: 'select', label: '選択・移動', key: 'V', hint: '点や図形をドラッグで動かす (関係は保たれます)。クリックで選択、空白をドラッグで範囲選択' },
+  { id: 'point', label: '点', key: 'D', steps: [['point']], hint: 'クリックで点を置く。図形の上なら図形上の点、交わるところなら交点になります' },
+  { id: 'midpoint', label: '中点', key: 'M', steps: [['point', 'segment'], ['point']], hint: '2 点か線分をクリック' },
+  { id: 'intersect', label: '交点', key: 'I', steps: [['path'], ['path']], hint: '交わる 2 つの図形をクリック' },
+  { id: 'segment', label: '線分', key: 'L', steps: TWO_POINTS, drag: true, hint: '2 点をクリック (ドラッグでも可)' },
+  { id: 'arrow', label: '矢印 (ベクトル)', key: 'A', steps: TWO_POINTS, drag: true, hint: '始点と終点をクリック (ドラッグでも可)' },
+  { id: 'ray', label: '半直線', key: 'Y', steps: TWO_POINTS, drag: true, hint: '始点と、通る点をクリック' },
+  { id: 'line', label: '直線', key: 'K', steps: TWO_POINTS, drag: true, hint: '通る 2 点をクリック' },
+  { id: 'perp', label: '垂線', key: 'U', steps: [['linear', 'point'], ['linear', 'point']], distinct: true, hint: '線と、通る点をクリック (順不同)' },
+  { id: 'parallel', label: '平行線', key: 'H', steps: [['linear', 'point'], ['linear', 'point']], distinct: true, hint: '線と、通る点をクリック (順不同)' },
+  { id: 'bisector', label: '垂直二等分線', key: 'B', steps: [['point', 'segment'], ['point']], hint: '2 点か線分をクリック' },
+  { id: 'anglebisector', label: '角の二等分線', key: 'W', steps: THREE_POINTS, hint: '∠AOB の順に A → 頂点 O → B をクリック' },
+  { id: 'tangent', label: '接線', key: 'J', steps: [['point', 'circle'], ['point', 'circle']], distinct: true, hint: '点と円をクリック (順不同)' },
+  { id: 'triangle', label: '三角形', key: 'T', steps: THREE_POINTS, hint: '3 つの頂点を順にクリック' },
+  { id: 'polygon', label: '多角形', key: 'G', open: true, hint: '頂点を順にクリック。最初の点をクリック / ダブルクリック / Enter で確定' },
+  { id: 'regular', label: '正多角形', key: 'Q', steps: TWO_POINTS, hint: '1 辺の両端を順にクリックし、頂点の数を入力 (反時計回りにできます)' },
+  { id: 'rect', label: '長方形', key: 'R', steps: TWO_POINTS, drag: true, hint: '対角の 2 点をクリック (ドラッグでも可)' },
+  { id: 'polyline', label: '折れ線', key: 'P', open: true, hint: '点を順にクリック。ダブルクリック / Enter で確定' },
+  { id: 'curve', label: '曲線', key: 'S', open: true, hint: '通過点を順にクリック。ダブルクリック / Enter で確定 (なめらかな曲線になります)' },
+  { id: 'circle', label: '円 (中心と通る点)', key: 'C', steps: TWO_POINTS, drag: true, hint: '中心 → 円が通る点の順にクリック (ドラッグでも可)' },
+  { id: 'circle3', label: '3 点を通る円', key: 'O', steps: THREE_POINTS, hint: '円が通る 3 点をクリック' },
+  { id: 'ellipse', label: '楕円', key: 'E', steps: [['point'], ['pos']], drag: true, hint: '中心をクリックし、もう一度クリックで大きさを決める' },
+  { id: 'angle', label: '角度マーク', key: 'N', steps: THREE_POINTS, hint: '∠AOB の順に A → 頂点 O → B をクリック' },
+  { id: 'text', label: '文字・数式', key: 'X', steps: [['pos']], hint: 'クリックした位置に文字や数式を置く' },
 ];
 
+/** ツールバーのまとまり (GeoGebra のツールボックスと同じく、1 つのボタンにまとめる) */
+export const TOOL_GROUPS = [
+  { label: '選択', tools: ['select'] },
+  { label: '点', tools: ['point', 'midpoint', 'intersect'] },
+  { label: '線', tools: ['segment', 'arrow', 'ray', 'line'] },
+  { label: '作図', tools: ['perp', 'parallel', 'bisector', 'anglebisector', 'tangent'] },
+  { label: '多角形', tools: ['triangle', 'polygon', 'regular', 'rect'] },
+  { label: '曲線', tools: ['polyline', 'curve'] },
+  { label: '円', tools: ['circle', 'circle3', 'ellipse'] },
+  { label: '角度・文字', tools: ['angle', 'text'] },
+];
+
+const STEP_NAMES = { point: '点', segment: '線分', linear: '線', circle: '円', path: '図形', pos: '位置' };
 const HANDLE_PX = 5;
 const HIT_PX = 6;
 const SNAP_PX = 10;
+
+/** 入力が受け付ける種類に合う図形か */
+function objectMatches(el, kinds) {
+  return kinds.some((k) => (k === 'segment' && el.type === 'segment') || (k === 'linear' && isLinear(el)) || (k === 'circle' && el.type === 'circle') || (k === 'path' && isPath(el)));
+}
 
 export class FigureEditor {
   constructor(container, store, { onSelect, onToolChange, onStatus, onRequestFocus } = {}) {
@@ -36,14 +93,15 @@ export class FigureEditor {
     this.view = new View(50, 0, 0);
     this.tool = 'select';
     this.selection = new Set();
-    this.draft = null; // 作成中の図形
+    this.draft = null; // 作図中: { tool, inputs, cursor, downAt }
     this.op = null; // 進行中のドラッグ操作
     this.hoverId = null;
     this.snapMark = null;
-    this.cursor = null;
+    this.message = '';
     this.labelBoxes = new Map(); // id → ワールド座標のラベル矩形の配列
     this.clipboard = [];
     this.spaceDown = false;
+    this.geo = new Map();
 
     this.svg = s('svg', { class: 'canvas', tabindex: 0 });
     this.gGrid = s('g', { class: 'grid' });
@@ -63,8 +121,9 @@ export class FigureEditor {
     this.svg.addEventListener('dblclick', (e) => this.doubleClick(e));
     this.svg.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     this.svg.addEventListener('pointerleave', () => {
-      this.cursor = null;
       this.hoverId = null;
+      if (this.draft) this.draft.cursor = null;
+      this.snapMark = null;
       this.render();
     });
     this.svg.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -84,6 +143,10 @@ export class FigureEditor {
 
   selectedElements() {
     return this.doc.elements.filter((el) => this.selection.has(el.id));
+  }
+
+  get toolInfo() {
+    return TOOLS.find((t) => t.id === this.tool);
   }
 
   /* ---------------- 表示 ---------------- */
@@ -123,19 +186,20 @@ export class FigureEditor {
 
   /** 全体が見えるように表示を合わせる */
   fit() {
-    const els = this.doc.elements.filter((el) => el.visible);
-    if (!els.length) {
+    const geo = resolveFigure(this.doc);
+    const list = this.doc.elements.filter((el) => el.visible).map((el) => bounds(el, geo.get(el.id))).filter(Boolean);
+    if (!list.length) {
       this.view.ppu = 50;
       this.resize(true);
       return;
     }
-    const b = els.map(bounds).reduce((a, c) => ({
+    const b = list.reduce((a, c) => ({
       minX: Math.min(a.minX, c.minX),
       minY: Math.min(a.minY, c.minY),
       maxX: Math.max(a.maxX, c.maxX),
       maxY: Math.max(a.maxY, c.maxY),
     }));
-    const pad = 60;
+    const pad = 80;
     const w = Math.max(b.maxX - b.minX, 1);
     const h = Math.max(b.maxY - b.minY, 1);
     this.view.ppu = clamp(Math.min((this.width - 2 * pad) / w, (this.height - 2 * pad) / h), 8, 200);
@@ -171,20 +235,6 @@ export class FigureEditor {
     if (this.settings.showAxes) {
       const o = this.view.toScreen({ x: 0, y: 0 });
       g.append(s('path', { d: `M0,${o.y} H${this.width} M${o.x},0 V${this.height}`, class: 'grid-axis' }));
-      // 目盛りの数字 (1cm ごと、混み合う場合は間引く)
-      let step = 1;
-      while (step * ppu < 36) step *= 2;
-      const ty = clamp(o.y + 12, 12, this.height - 4);
-      const tx = clamp(o.x - 4, 14, this.width - 4);
-      for (let x = Math.ceil(tl.x / step) * step; x <= br.x; x += step) {
-        if (Math.abs(x) < 1e-9) continue;
-        g.append(s('text', { x: this.view.toScreen({ x, y: 0 }).x, y: ty, class: 'tick', 'text-anchor': 'middle' }, String(+x.toFixed(2))));
-      }
-      for (let y = Math.ceil(br.y / step) * step; y <= tl.y; y += step) {
-        if (Math.abs(y) < 1e-9) continue;
-        g.append(s('text', { x: tx, y: this.view.toScreen({ x: 0, y }).y + 4, class: 'tick', 'text-anchor': 'end' }, String(+y.toFixed(2))));
-      }
-      g.append(s('text', { x: o.x - 4, y: o.y + 12, class: 'tick', 'text-anchor': 'end' }, '0'));
     }
   }
 
@@ -197,11 +247,13 @@ export class FigureEditor {
   }
 
   renderNow() {
+    this.geo = resolveFigure(this.doc);
+    const fig = { doc: this.doc, geo: this.geo, extent: figureExtent(this.doc, this.geo) };
     this.renderGrid();
     this.gContent.replaceChildren();
     this.labelBoxes.clear();
     for (const el of this.doc.elements) {
-      const { node, boxes } = renderElement(el, this.view);
+      const { node, boxes } = renderElement(el, this.geo.get(el.id), this.view, fig);
       this.gContent.append(node);
       this.labelBoxes.set(
         el.id,
@@ -212,60 +264,45 @@ export class FigureEditor {
         }),
       );
     }
-    this.renderOverlay();
+    this.renderOverlay(fig);
   }
 
-  renderOverlay() {
+  /** 図形を強調表示する (選択中・ポインタの下) */
+  highlight(g, el, cls, fig) {
+    const { node } = renderElement({ ...el, visible: true }, this.geo.get(el.id), this.view, fig);
+    node.classList.add(cls);
+    node.querySelectorAll('text').forEach((t) => t.remove());
+    g.append(node);
+  }
+
+  renderOverlay(fig) {
     const g = this.gOverlay;
     g.replaceChildren();
-    const box = (b, cls) => {
-      const a = this.view.toScreen({ x: b.minX, y: b.maxY });
-      const c = this.view.toScreen({ x: b.maxX, y: b.minY });
-      g.append(s('rect', { x: a.x - 4, y: a.y - 4, width: c.x - a.x + 8, height: c.y - a.y + 8, class: cls }));
-    };
-    const elementBox = (el) => {
-      const list = [bounds(el), ...(this.labelBoxes.get(el.id) || [])];
-      return list.reduce((a, c) => ({
-        minX: Math.min(a.minX, c.minX),
-        minY: Math.min(a.minY, c.minY),
-        maxX: Math.max(a.maxX, c.maxX),
-        maxY: Math.max(a.maxY, c.maxY),
-      }));
-    };
-
-    if (this.hoverId && !this.selection.has(this.hoverId) && this.tool === 'select' && !this.op) {
+    if (this.hoverId && !this.selection.has(this.hoverId) && !this.op) {
       const el = this.element(this.hoverId);
-      if (el) box(elementBox(el), 'hover-box');
+      if (el?.visible) this.highlight(g, el, 'hover-obj', fig);
     }
     const selected = this.selectedElements().filter((el) => el.visible);
-    for (const el of selected) box(elementBox(el), 'sel-box');
+    for (const el of selected) this.highlight(g, el, 'sel-obj', fig);
+    // 選択中の文字やラベルは枠で示す
+    for (const el of selected) {
+      for (const b of this.labelBoxes.get(el.id) || []) {
+        const a = this.view.toScreen({ x: b.minX, y: b.maxY });
+        const c = this.view.toScreen({ x: b.maxX, y: b.minY });
+        g.append(s('rect', { x: a.x - 2, y: a.y - 2, width: c.x - a.x + 4, height: c.y - a.y + 4, class: 'sel-box' }));
+      }
+    }
     if (selected.length === 1 && !selected[0].locked && this.tool === 'select') {
-      for (const hd of handles(selected[0])) {
+      for (const hd of this.handles(selected[0])) {
         const p = this.view.toScreen(hd);
         g.append(s('rect', { x: p.x - HANDLE_PX, y: p.y - HANDLE_PX, width: HANDLE_PX * 2, height: HANDLE_PX * 2, class: 'handle' }));
       }
     }
-    if (this.draft) {
-      const { node } = renderElement(this.draftElement(), this.view);
-      node.classList.add('draft');
-      g.append(node);
-      for (const p of this.draft.points || []) {
-        const sp = this.view.toScreen(p);
-        g.append(s('circle', { cx: sp.x, cy: sp.y, r: 3.5, class: 'draft-point' }));
-      }
-    }
+    if (this.draft) this.renderDraft(g);
     if (this.op?.kind === 'box') {
       const a = this.view.toScreen(this.op.start);
       const c = this.view.toScreen(this.op.current);
-      g.append(
-        s('rect', {
-          x: Math.min(a.x, c.x),
-          y: Math.min(a.y, c.y),
-          width: Math.abs(a.x - c.x),
-          height: Math.abs(a.y - c.y),
-          class: 'rubber',
-        }),
-      );
+      g.append(s('rect', { x: Math.min(a.x, c.x), y: Math.min(a.y, c.y), width: Math.abs(a.x - c.x), height: Math.abs(a.y - c.y), class: 'rubber' }));
     }
     if (this.snapMark) {
       const p = this.view.toScreen(this.snapMark);
@@ -273,34 +310,68 @@ export class FigureEditor {
     }
   }
 
+  /** 作図中の図形 (確定前のプレビュー) */
+  renderDraft(g) {
+    const d = this.draft;
+    for (const inp of d.inputs) {
+      if (inp.kind === 'obj') this.highlight(g, this.element(inp.id), 'sel-obj', { doc: this.doc, geo: this.geo, extent: figureExtent(this.doc, this.geo) });
+    }
+    const preview = this.build(this.previewInputs(), { preview: true });
+    if (!preview) return;
+    const doc = { ...this.doc, elements: [...this.doc.elements, ...preview.created, ...preview.shapes] };
+    const geo = resolveFigure(doc);
+    const fig = { doc, geo, extent: figureExtent(this.doc, this.geo) };
+    for (const el of [...preview.shapes, ...preview.created]) {
+      const { node } = renderElement(el, geo.get(el.id), this.view, fig);
+      node.classList.add('draft');
+      g.append(node);
+    }
+    this.draftMeasure = this.measure(preview.shapes[0], geo);
+  }
+
+  /** 作図中の長さ・半径・角度 (ステータスバーに出す) */
+  measure(el, geo) {
+    const g = el && geo.get(el.id);
+    if (!g) return '';
+    if (g.kind === 'seg') return `長さ ${dist(g.p1, g.p2).toFixed(2)}`;
+    if (g.kind === 'circle') return `半径 ${g.r.toFixed(2)}`;
+    if (g.kind === 'angle') {
+      const a = angleGeometry(g);
+      return `${(a.end - a.start).toFixed(1)}°`;
+    }
+    return '';
+  }
+
   status() {
-    const c = this.cursor;
-    const tool = TOOLS.find((t) => t.id === this.tool);
+    const d = this.draft;
     this.onStatus({
-      coords: c ? `(${c.x.toFixed(2)}, ${c.y.toFixed(2)})` : '',
+      coords: d ? this.draftMeasure || '' : '',
       zoom: `${Math.round((this.view.ppu / 50) * 100)}%`,
-      hint: this.draftHint() || tool.hint,
+      hint: this.message || this.draftHint() || this.toolInfo.hint,
     });
   }
 
   draftHint() {
-    if (!this.draft) return '';
-    const n = this.draft.points.length;
-    switch (this.draft.tool) {
-      case 'triangle':
-        return `三角形: ${n + 1} 点目をクリック (Esc で中止)`;
-      case 'angle':
-        return ['角度: 1 点目 (辺上の点 A) をクリック', '角度: 頂点 O をクリック', '角度: もう一方の辺上の点 B をクリック'][n];
-      case 'polygon':
-      case 'polyline':
-      case 'curve':
-        return `${n} 点配置済み — ダブルクリック / Enter で確定、Backspace で 1 点戻す、Esc で中止`;
-      default:
-        return 'もう一度クリックで確定 (Esc で中止)';
-    }
+    const d = this.draft;
+    const t = this.toolInfo;
+    if (!d || !d.inputs.length) return '';
+    if (t.open) return `${d.inputs.length} 点配置済み — ダブルクリック / Enter で確定、Backspace で 1 点戻す、Esc で中止`;
+    const step = this.stepKinds(d.inputs.length);
+    return `${t.label}: 次の${step.map((k) => STEP_NAMES[k]).join('か')}をクリック (Esc で中止)`;
   }
 
-  /* ---------------- 選択 ---------------- */
+  /** 一時的なメッセージ (次の操作で消える) */
+  flash(message) {
+    this.message = message;
+    this.status();
+    clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => {
+      this.message = '';
+      this.status();
+    }, 2500);
+  }
+
+  /* ---------------- 選択・ツール ---------------- */
 
   setSelection(ids) {
     this.selection = new Set(ids);
@@ -317,151 +388,396 @@ export class FigureEditor {
     this.render();
   }
 
-  /* ---------------- 座標とスナップ ---------------- */
+  /** 操作中のツールが i 番目の入力で受け付ける種類 */
+  stepKinds(i) {
+    const t = this.toolInfo;
+    if (t.open) return ['point'];
+    let kinds = t.steps[Math.min(i, t.steps.length - 1)];
+    // 垂線など「線と点」を順不同で受け取るツールは、2 つ目は 1 つ目と違う種類だけ
+    if (t.distinct && i > 0 && this.draft) {
+      const first = this.draft.inputs[0];
+      kinds = kinds.filter((k) => (first.kind === 'point' ? k !== 'point' : k === 'point'));
+    }
+    return kinds;
+  }
+
+  /* ---------------- 座標と吸着 ---------------- */
 
   localPoint(e) {
     const r = this.svg.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  /** スナップ: 既存の頂点 → グリッドの順に吸着する. Alt を押している間は無効 */
-  snap(world, e, exclude = new Set()) {
-    this.snapMark = null;
-    if (e?.altKey) return { ...world };
+  gridSnap(world, e) {
+    if (!this.settings.snap || e?.altKey) return { ...world };
+    const g = Number(this.settings.gridSize) || 0.5;
+    return { x: Math.round(world.x / g) * g, y: Math.round(world.y / g) * g };
+  }
+
+  /** その位置にある既存の点 (近いもの) */
+  pointAt(world, exclude = new Set()) {
     const tol = SNAP_PX / this.view.ppu;
     let best = null;
     let bestD = tol;
-    const consider = (p) => {
-      const d = dist(p, world);
+    for (const el of this.doc.elements) {
+      if (el.type !== 'point' || !el.visible || exclude.has(el.id)) continue;
+      const g = this.geo.get(el.id);
+      if (!g) continue;
+      const d = dist(g, world);
       if (d < bestD) {
         bestD = d;
-        best = p;
+        best = el;
       }
-    };
-    for (const el of this.doc.elements) {
-      if (!el.visible || exclude.has(el.id)) continue;
-      snapTargets(el).forEach(consider);
     }
-    if (this.draft) this.draft.points.forEach(consider);
-    if (best) {
-      this.snapMark = { x: best.x, y: best.y, kind: 'vertex' };
-      return { x: best.x, y: best.y };
-    }
-    if (this.settings.snap) {
-      const g = Number(this.settings.gridSize) || 0.5;
-      const p = { x: Math.round(world.x / g) * g, y: Math.round(world.y / g) * g };
-      this.snapMark = { ...p, kind: 'grid' };
-      return p;
-    }
-    return { ...world };
+    return best;
   }
 
-  /** 画面上のその位置にある一番上の要素 */
+  /** その位置にある図形 (点以外). kinds で種類を絞る */
+  objectAt(world, kinds, exclude = new Set()) {
+    const tol = HIT_PX / this.view.ppu;
+    let best = null;
+    let bestD = tol;
+    for (const el of this.doc.elements) {
+      if (!el.visible || el.type === 'point' || exclude.has(el.id) || !objectMatches(el, kinds)) continue;
+      const pr = project(this.geo.get(el.id), world);
+      if (pr && pr.d < bestD) {
+        bestD = pr.d;
+        best = el;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * クリック位置の点の候補: 既存の点 → 作図中の点 → 交点 → 図形上の点 → 自由な点.
+   * 戻り値: { id } (既存) | { draft: i } | { def } (新しく作る点) に x, y と吸着の種類 mark を付けたもの.
+   */
+  pointCandidate(world, e, exclude = new Set()) {
+    const existing = this.pointAt(world, exclude);
+    if (existing) return { id: existing.id, ...this.geo.get(existing.id), mark: 'vertex' };
+    const tol = SNAP_PX / this.view.ppu;
+    const pending = (this.draft?.inputs || []).findIndex((inp) => inp.kind === 'point' && inp.cand.def && dist(inp.cand, world) < tol);
+    if (pending >= 0) return { ...this.draft.inputs[pending].cand, draft: pending, mark: 'vertex' };
+    if (!e?.altKey) {
+      const near = this.doc.elements.filter((el) => el.visible && isPath(el) && !exclude.has(el.id) && (project(this.geo.get(el.id), world)?.d ?? Infinity) < tol);
+      let best = null;
+      for (let i = 0; i < near.length; i++) {
+        for (let j = i + 1; j < near.length; j++) {
+          intersections(this.geo.get(near[i].id), this.geo.get(near[j].id)).forEach((p, idx) => {
+            const d = dist(p, world);
+            if (d < tol && (!best || d < best.d)) best = { d, def: { kind: 'intersect', o1: near[i].id, o2: near[j].id, idx }, x: p.x, y: p.y, mark: 'intersect' };
+          });
+        }
+      }
+      if (best) return best;
+      let on = null;
+      for (const el of near) {
+        const pr = project(this.geo.get(el.id), world);
+        if (!on || pr.d < on.d) on = { d: pr.d, def: { kind: 'on', obj: el.id, t: pr.t }, x: pr.point.x, y: pr.point.y, mark: 'on' };
+      }
+      if (on) return on;
+    }
+    const p = this.gridSnap(world, e);
+    return { def: { kind: 'free', x: p.x, y: p.y }, x: p.x, y: p.y, mark: this.settings.snap && !e?.altKey ? 'grid' : 'free' };
+  }
+
+  /** クリック位置を、操作中のツールの次の入力として解釈する (受け付けないなら null) */
+  readInput(world, e) {
+    const kinds = this.stepKinds(this.draft?.inputs.length || 0);
+    if (kinds.includes('pos')) {
+      const p = this.gridSnap(world, e);
+      return { kind: 'pos', x: p.x, y: p.y };
+    }
+    const objKinds = kinds.filter((k) => k !== 'point');
+    if (kinds.includes('point')) {
+      const pt = this.pointAt(world);
+      if (pt) return { kind: 'point', cand: { id: pt.id, ...this.geo.get(pt.id) } };
+    }
+    if (objKinds.length) {
+      const obj = this.objectAt(world, objKinds);
+      if (obj) return { kind: 'obj', id: obj.id, type: obj.type };
+    }
+    if (kinds.includes('point')) return { kind: 'point', cand: this.pointCandidate(world, e) };
+    return null;
+  }
+
+  /** 画面上のその位置にある一番上の要素 (点を優先) */
   hit(world) {
+    const pt = this.pointAt(world);
+    if (pt) return pt;
     const tol = HIT_PX / this.view.ppu;
     const els = this.doc.elements;
     for (let i = els.length - 1; i >= 0; i--) {
       const el = els[i];
-      if (!el.visible) continue;
+      if (!el.visible || el.type === 'point') continue;
       const boxes = this.labelBoxes.get(el.id) || [];
       const inLabel = boxes.some((b) => world.x >= b.minX && world.x <= b.maxX && world.y >= b.minY && world.y <= b.maxY);
-      if (inLabel || hitTest(el, world, tol, el.type === 'text' ? boxes[0] : null)) return el;
+      if (inLabel || hitTest(el, this.geo.get(el.id), world, tol, el.type === 'text' ? boxes[0] : null)) return el;
+    }
+    // 点のラベルをクリックした場合
+    for (const el of els) {
+      if (el.type !== 'point' || !el.visible) continue;
+      if ((this.labelBoxes.get(el.id) || []).some((b) => world.x >= b.minX && world.x <= b.maxX && world.y >= b.minY && world.y <= b.maxY)) return el;
     }
     return null;
+  }
+
+  /** 選択中の図形の大きさを変える□ (半径で決めた円・楕円だけ. それ以外は点を動かす) */
+  handles(el) {
+    const g = this.geo.get(el.id);
+    if (!g) return [];
+    if (el.type === 'circle' && el.def.kind === 'radius') return [{ key: 'r', x: g.c.x + g.r, y: g.c.y }];
+    if (el.type === 'ellipse') return [{ key: 'rx', x: g.c.x + g.rx, y: g.c.y }, { key: 'ry', x: g.c.x, y: g.c.y + g.ry }];
+    return [];
   }
 
   hitHandle(screen) {
     const sel = this.selectedElements();
     if (sel.length !== 1 || sel[0].locked || !sel[0].visible) return null;
-    for (const hd of handles(sel[0]).reverse()) {
+    for (const hd of this.handles(sel[0])) {
       const p = this.view.toScreen(hd);
-      if (Math.abs(p.x - screen.x) <= HANDLE_PX + 2 && Math.abs(p.y - screen.y) <= HANDLE_PX + 2) {
-        return { id: sel[0].id, key: hd.key };
-      }
+      if (Math.abs(p.x - screen.x) <= HANDLE_PX + 2 && Math.abs(p.y - screen.y) <= HANDLE_PX + 2) return { id: sel[0].id, key: hd.key };
     }
     return null;
   }
 
-  /* ---------------- 作成中の図形 ---------------- */
+  /* ---------------- 作図 ---------------- */
 
-  draftElement() {
+  /** プレビュー用の入力: これまでの入力 + ポインタの位置 (次が点か位置のとき) */
+  previewInputs() {
     const d = this.draft;
-    const cur = d.cursor || d.points[d.points.length - 1] || { x: 0, y: 0 };
-    const pts = [...d.points, cur];
-    switch (d.tool) {
+    const inputs = [...d.inputs];
+    const kinds = this.stepKinds(inputs.length);
+    if (d.cursor && (kinds.includes('point') || kinds.includes('pos')) && (this.toolInfo.open || inputs.length < this.toolInfo.steps.length)) {
+      inputs.push(kinds.includes('pos') ? { kind: 'pos', x: d.cursor.x, y: d.cursor.y } : { kind: 'point', cand: d.cursor });
+    }
+    return inputs;
+  }
+
+  /** 入力がそろったか */
+  isComplete(inputs) {
+    const t = this.toolInfo;
+    if (t.open) return false;
+    if ((t.id === 'midpoint' || t.id === 'bisector') && inputs[0]?.kind === 'obj') return true;
+    return inputs.length >= t.steps.length;
+  }
+
+  /**
+   * 入力から新しい要素を作る. 戻り値 { created: 新しい点, shapes: 図形, select: 選択する id } (作れなければ null).
+   * preview なら名前を付けず、ダイアログも出さない.
+   */
+  build(inputs, { preview = false } = {}) {
+    const t = this.toolInfo;
+    const created = [];
+    const taken = new Set();
+    const autoLabel = !preview && this.settings.autoLabel !== false && t.id !== 'rect' && t.id !== 'text';
+    // 入力の点を id にする (新しい点はここで作る)
+    const ids = [];
+    for (const inp of inputs) {
+      if (inp.kind !== 'point') {
+        ids.push(inp.kind === 'obj' ? inp.id : null);
+        continue;
+      }
+      const c = inp.cand;
+      if (c.id) ids.push(c.id);
+      else if (c.draft !== undefined) ids.push(ids[c.draft]);
+      else {
+        const label = autoLabel ? nextPointLabel(this.doc, taken) : '';
+        taken.add(label);
+        const pt = createElement('point', { def: structuredClone(c.def), dot: t.id === 'point', label });
+        created.push(pt);
+        ids.push(pt.id);
+      }
+    }
+    const pointIds = ids.filter((id, i) => inputs[i].kind === 'point');
+    const objOf = (type) => inputs.find((inp) => inp.kind === 'obj' && (!type || inp.type === type));
+    const shapes = [];
+    const arrow = t.id === 'arrow' ? { style: { arrow: '->' } } : {};
+    const endpoints = () => {
+      const seg = objOf('segment');
+      return seg ? [this.element(seg.id).a, this.element(seg.id).b] : pointIds;
+    };
+    const newPoint = (def) => {
+      const label = autoLabel ? nextPointLabel(this.doc, taken) : '';
+      taken.add(label);
+      return createElement('point', { def, label });
+    };
+    switch (t.id) {
+      case 'point':
+        if (!created.length) return { created, shapes, select: pointIds };
+        break;
+      case 'midpoint': {
+        const [a, b] = endpoints();
+        if (!a || !b) return null;
+        shapes.push(newPoint({ kind: 'mid', a, b }));
+        break;
+      }
+      case 'intersect': {
+        const [o1, o2] = inputs.map((inp) => inp.id);
+        if (!o1 || !o2 || o1 === o2) return null;
+        const n = intersections(this.geo.get(o1), this.geo.get(o2)).length;
+        for (let idx = 0; idx < n; idx++) shapes.push(newPoint({ kind: 'intersect', o1, o2, idx }));
+        if (!n && !preview) this.flash('この 2 つは交わっていません');
+        break;
+      }
       case 'segment':
       case 'arrow':
-        return createElement('segment', { p1: pts[0], p2: cur, style: d.tool === 'arrow' ? { arrow: '->' } : {} });
-      case 'rect':
-        return createElement('rect', { p1: pts[0], p2: cur });
-      case 'circle':
-        return createElement('circle', { c: pts[0], r: Math.max(0.01, dist(pts[0], cur)) });
-      case 'ellipse':
-        return createElement('ellipse', {
-          c: pts[0],
-          rx: Math.max(0.01, Math.abs(cur.x - pts[0].x)),
-          ry: Math.max(0.01, Math.abs(cur.y - pts[0].y)),
-        });
+        if (pointIds.length < 2) return null;
+        shapes.push(createElement('segment', { a: pointIds[0], b: pointIds[1], ...arrow }));
+        break;
+      case 'ray':
+      case 'line':
+        if (pointIds.length < 2) return null;
+        shapes.push(createElement('line', { def: { kind: t.id === 'ray' ? 'ray' : 'through', a: pointIds[0], b: pointIds[1] } }));
+        break;
+      case 'perp':
+      case 'parallel': {
+        const ref = objOf();
+        if (!ref || !pointIds[0]) return null;
+        shapes.push(createElement('line', { def: { kind: t.id, ref: ref.id, p: pointIds[0] } }));
+        break;
+      }
+      case 'bisector': {
+        const [a, b] = endpoints();
+        if (!a || !b) return null;
+        shapes.push(createElement('line', { def: { kind: 'bisector', a, b } }));
+        break;
+      }
+      case 'anglebisector':
+        if (pointIds.length < 3) return null;
+        shapes.push(createElement('line', { def: { kind: 'anglebisector', a: pointIds[0], o: pointIds[1], b: pointIds[2] } }));
+        break;
+      case 'tangent': {
+        const circ = objOf('circle');
+        if (!circ || !pointIds[0]) return null;
+        for (const idx of [0, 1]) shapes.push(createElement('line', { def: { kind: 'tangent', circle: circ.id, p: pointIds[0], idx } }));
+        break;
+      }
       case 'triangle':
       case 'polygon':
-        return createElement('polygon', { points: pts, closed: pts.length >= 3 });
       case 'polyline':
-        return createElement('polygon', { points: pts, closed: false });
-      case 'curve':
-        return createElement('polygon', { points: pts, closed: false, smooth: true });
+      case 'curve': {
+        const closed = t.id === 'triangle' || t.id === 'polygon';
+        if (pointIds.length < 2) return null;
+        if (pointIds.length === 2 && closed && !preview) {
+          shapes.push(createElement('segment', { a: pointIds[0], b: pointIds[1] }));
+          break;
+        }
+        shapes.push(createElement('polygon', { points: pointIds, closed: closed && pointIds.length >= 3, smooth: t.id === 'curve' }));
+        break;
+      }
+      case 'regular': {
+        if (pointIds.length < 2) return null;
+        let n = 5;
+        if (!preview) {
+          n = Number.parseInt(prompt('頂点の数 (3〜20)', String(this.lastRegular || 5)), 10);
+          if (!(n >= 3 && n <= 20)) return null;
+          this.lastRegular = n;
+        }
+        const [a, b] = pointIds;
+        const vertices = [a, b];
+        for (let k = 2; k < n; k++) {
+          const v = newPoint({ kind: 'regular', a, b, n, k });
+          created.push(v);
+          vertices.push(v.id);
+        }
+        shapes.push(createElement('polygon', { points: vertices }));
+        break;
+      }
+      case 'rect':
+        if (pointIds.length < 2) return null;
+        shapes.push(createElement('rect', { a: pointIds[0], b: pointIds[1] }));
+        break;
+      case 'circle':
+        if (pointIds.length < 2) return null;
+        shapes.push(createElement('circle', { def: { kind: 'center', c: pointIds[0], p: pointIds[1] } }));
+        break;
+      case 'circle3':
+        if (pointIds.length < 3) return null;
+        shapes.push(createElement('circle', { def: { kind: 'three', a: pointIds[0], b: pointIds[1], c: pointIds[2] } }));
+        break;
+      case 'ellipse': {
+        const pos = inputs[1];
+        const c = inputs[0]?.cand;
+        if (!c || !pos) return null;
+        shapes.push(createElement('ellipse', { c: pointIds[0], rx: Math.max(0.05, Math.abs(pos.x - c.x)), ry: Math.max(0.05, Math.abs(pos.y - c.y)) }));
+        break;
+      }
       case 'angle':
-        if (pts.length < 3) return createElement('polygon', { points: pts, closed: false, style: { dash: 'dashed', stroke: 'gray' } });
-        return createElement('angle', { a: pts[0], o: pts[1], b: pts[2] });
+        if (pointIds.length < 3) return null;
+        shapes.push(createElement('angle', { a: pointIds[0], o: pointIds[1], b: pointIds[2] }));
+        break;
+      case 'text':
+        if (!inputs[0]) return null;
+        shapes.push(createElement('text', { x: inputs[0].x, y: inputs[0].y }));
+        break;
       default:
-        return createElement('point', { ...cur });
+        return null;
     }
+    const main = shapes.length ? shapes : created;
+    return { created, shapes, select: main.map((el) => el.id) };
   }
 
   cancelDraft() {
     this.draft = null;
+    this.draftMeasure = '';
     this.op = null;
     this.render();
     this.status();
   }
 
-  /** 作成中の図形を確定して文書に追加する */
+  /** 作図を確定して文書に追加する */
   commitDraft() {
     const d = this.draft;
     if (!d) return;
-    let el = null;
-    const pts = d.points;
-    switch (d.tool) {
-      case 'segment':
-      case 'arrow':
-      case 'rect':
-      case 'circle':
-      case 'ellipse':
-        if (pts.length >= 1 && d.cursor && dist(pts[0], d.cursor) > 1e-6) el = this.draftElement();
-        break;
-      case 'triangle':
-      case 'polygon':
-        if (pts.length >= 3) el = createElement('polygon', { points: pts, closed: true });
-        else if (pts.length === 2) el = createElement('segment', { p1: pts[0], p2: pts[1] });
-        break;
-      case 'polyline':
-      case 'curve':
-        if (pts.length >= 2) el = createElement('polygon', { points: pts, closed: false, smooth: d.tool === 'curve' });
-        break;
-      case 'angle':
-        if (pts.length === 3) el = createElement('angle', { a: pts[0], o: pts[1], b: pts[2] });
-        break;
-      default:
-    }
     this.draft = null;
-    this.op = null;
+    this.draftMeasure = '';
+    const result = this.build(d.inputs);
     this.lastCommit = Date.now();
-    if (el) this.addElement(el);
-    this.setTool('select');
+    if (result && (result.created.length || result.shapes.length)) {
+      // 点は図形より手前に描く
+      this.store.update((st) => st.figure.elements.push(...result.shapes, ...result.created));
+      this.setSelection(result.select);
+      if (this.tool === 'text') {
+        this.setTool('select');
+        this.onRequestFocus('text');
+        return;
+      }
+    } else if (result?.select) {
+      this.setSelection(result.select);
+    }
+    // GeoGebra と同じく、ツールは続けて使える (Esc で選択に戻る)
+    this.render();
+    this.status();
   }
 
-  addElement(el) {
-    this.store.update((st) => st.figure.elements.push(el));
-    this.setSelection([el.id]);
+  /** 作図中のクリック */
+  addInput(world, e, screen) {
+    const inp = this.readInput(world, e);
+    if (!inp) {
+      const kinds = this.stepKinds(this.draft?.inputs.length || 0);
+      this.flash(`${kinds.map((k) => STEP_NAMES[k]).join('か')}をクリックしてください`);
+      return;
+    }
+    this.message = '';
+    this.draft ??= { tool: this.tool, inputs: [], cursor: null, downAt: null };
+    const d = this.draft;
+    const t = this.toolInfo;
+    if (t.open && inp.kind === 'point' && d.inputs.length) {
+      const same = (a, b) => (a.cand.id && a.cand.id === b.cand.id) || (b.cand.draft !== undefined && d.inputs[b.cand.draft] === a);
+      // 最初の点をもう一度クリック → 多角形を閉じる. 直前の点 → 確定
+      if (same(d.inputs[0], inp) && d.inputs.length >= 3) {
+        this.commitDraft();
+        return;
+      }
+      if (same(d.inputs[d.inputs.length - 1], inp)) {
+        if (d.inputs.length >= 2) this.commitDraft();
+        return;
+      }
+    }
+    d.inputs.push(inp);
+    if (d.inputs.length === 1 && t.drag) d.downAt = screen;
+    if (this.isComplete(d.inputs)) this.commitDraft();
   }
 
   /* ---------------- ポインタ操作 ---------------- */
@@ -470,6 +786,7 @@ export class FigureEditor {
     this.svg.focus({ preventScroll: true });
     const screen = this.localPoint(e);
     const world = this.view.toWorld(screen);
+    this.geo = resolveFigure(this.doc);
 
     if (e.button === 1 || e.button === 2 || this.spaceDown) {
       this.op = { kind: 'pan', last: screen };
@@ -479,63 +796,8 @@ export class FigureEditor {
     }
     if (e.button !== 0) return;
     this.svg.setPointerCapture(e.pointerId);
-
-    if (this.tool === 'select') return this.selectDown(e, screen, world);
-
-    const p = this.snap(world, e);
-    const d = this.draft;
-    switch (this.tool) {
-      case 'point':
-        this.addElement(createElement('point', { x: p.x, y: p.y }));
-        this.setTool('select');
-        return;
-      case 'text': {
-        const el = createElement('text', { x: p.x, y: p.y });
-        this.addElement(el);
-        this.setTool('select');
-        this.onRequestFocus('text');
-        return;
-      }
-      case 'segment':
-      case 'arrow':
-      case 'rect':
-      case 'circle':
-      case 'ellipse':
-        if (d) {
-          d.cursor = p;
-          this.commitDraft();
-        } else {
-          this.draft = { tool: this.tool, points: [p], cursor: p, downAt: screen };
-        }
-        break;
-      case 'triangle':
-      case 'polygon':
-      case 'polyline':
-      case 'curve':
-      case 'angle': {
-        if (!d) {
-          this.draft = { tool: this.tool, points: [p], cursor: p };
-          break;
-        }
-        const first = d.points[0];
-        const last = d.points[d.points.length - 1];
-        if (this.tool === 'polygon' && d.points.length >= 3 && dist(first, p) < 1e-9) {
-          this.commitDraft();
-          return;
-        }
-        if (last && dist(last, p) < 1e-9) {
-          // 同じ点をもう一度クリック → 折れ線などは確定
-          if (this.tool === 'polyline' || this.tool === 'curve' || this.tool === 'polygon') this.commitDraft();
-          return;
-        }
-        d.points.push(p);
-        d.cursor = p;
-        const limit = { triangle: 3, angle: 3 }[this.tool];
-        if (limit && d.points.length >= limit) this.commitDraft();
-        break;
-      }
-      default:
-    }
+    if (this.tool === 'select') this.selectDown(e, screen, world);
+    else this.addInput(world, e, screen);
     this.render();
     this.status();
   }
@@ -548,34 +810,45 @@ export class FigureEditor {
       return;
     }
     const el = this.hit(world);
-    if (el) {
-      if (e.shiftKey || e.ctrlKey || e.metaKey) {
-        const next = new Set(this.selection);
-        if (next.has(el.id)) next.delete(el.id);
-        else next.add(el.id);
-        this.setSelection(next);
-      } else if (!this.selection.has(el.id)) {
-        this.setSelection([el.id]);
-      }
-      const movable = this.selectedElements().filter((x) => !x.locked);
-      if (!movable.length) return;
-      this.op = {
-        kind: 'move',
-        start: world,
-        moved: false,
-        originals: new Map(movable.map((x) => [x.id, structuredClone(x)])),
-        anchor: handles(el)[0] || world,
-      };
+    if (!el) {
+      if (!(e.shiftKey || e.ctrlKey || e.metaKey)) this.setSelection([]);
+      this.op = { kind: 'box', start: world, current: world, additive: e.shiftKey || e.ctrlKey || e.metaKey, base: new Set(this.selection) };
       return;
     }
-    if (!(e.shiftKey || e.ctrlKey || e.metaKey)) this.setSelection([]);
-    this.op = { kind: 'box', start: world, current: world, additive: e.shiftKey || e.ctrlKey || e.metaKey, base: new Set(this.selection) };
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      const next = new Set(this.selection);
+      if (next.has(el.id)) next.delete(el.id);
+      else next.add(el.id);
+      this.setSelection(next);
+    } else if (!this.selection.has(el.id)) {
+      this.setSelection([el.id]);
+    }
+    if (el.locked) return;
+    if (el.type === 'point' && el.def.kind === 'on') {
+      // 図形上の点は図形に沿って動かす
+      this.op = { kind: 'slide', id: el.id, moved: false };
+      return;
+    }
+    // 自由な点と文字 (選択中の図形の元になっているもの) をまとめて平行移動する
+    const ids = this.selection.has(el.id) ? this.selection : new Set([el.id]);
+    const roots = movableRoots(this.doc, ids);
+    if (!roots.length) {
+      if (el.type === 'point') this.flash('この点はほかの図形から決まるので、元の点を動かしてください');
+      return;
+    }
+    this.op = {
+      kind: 'move',
+      start: world,
+      moved: false,
+      originals: new Map(roots.map((x) => [x.id, x.type === 'text' ? { x: x.x, y: x.y } : { x: x.def.x, y: x.def.y }])),
+      // 点をつかんだときは、その点が吸着するように動かす
+      anchor: el.type === 'point' && el.def.kind === 'free' ? el.id : null,
+    };
   }
 
   pointerMove(e) {
     const screen = this.localPoint(e);
     const world = this.view.toWorld(screen);
-    this.cursor = world;
     const op = this.op;
 
     if (op?.kind === 'pan') {
@@ -587,12 +860,24 @@ export class FigureEditor {
     }
 
     if (op?.kind === 'handle') {
-      const p = this.snap(world, e, new Set([op.id]));
       this.store.update((st) => {
         const el = st.figure.elements.find((x) => x.id === op.id);
-        if (el) moveHandle(el, op.key, p);
+        const g = this.geo.get(op.id);
+        if (!el || !g) return;
+        if (op.key === 'r') el.def.r = Math.max(0.05, dist(g.c, world));
+        else if (op.key === 'rx') el.rx = Math.max(0.05, Math.abs(world.x - g.c.x));
+        else el.ry = Math.max(0.05, Math.abs(world.y - g.c.y));
       }, { history: false, reason: 'drag' });
-      this.cursor = p;
+    } else if (op?.kind === 'slide') {
+      if (!op.moved) {
+        op.moved = true;
+        this.store.checkpoint();
+      }
+      this.store.update((st) => {
+        const el = st.figure.elements.find((x) => x.id === op.id);
+        const pr = project(this.geo.get(el.def.obj), world);
+        if (pr) el.def.t = pr.t;
+      }, { history: false, reason: 'drag' });
     } else if (op?.kind === 'move') {
       let dx = world.x - op.start.x;
       let dy = world.y - op.start.y;
@@ -601,18 +886,24 @@ export class FigureEditor {
         op.moved = true;
         this.store.checkpoint();
       }
-      // 掴んだ図形の最初の制御点がスナップするように移動量を補正
-      const target = this.snap({ x: op.anchor.x + dx, y: op.anchor.y + dy }, e, new Set(op.originals.keys()));
-      dx = target.x - op.anchor.x;
-      dy = target.y - op.anchor.y;
+      if (op.anchor) {
+        const o = op.originals.get(op.anchor);
+        const p = this.gridSnap({ x: o.x + dx, y: o.y + dy }, e);
+        dx = p.x - o.x;
+        dy = p.y - o.y;
+      } else if (this.settings.snap && !e.altKey) {
+        const g = Number(this.settings.gridSize) || 0.5;
+        dx = Math.round(dx / g) * g;
+        dy = Math.round(dy / g) * g;
+      }
       this.store.update((st) => {
-        st.figure.elements.forEach((el, i) => {
-          const orig = op.originals.get(el.id);
-          if (!orig) return;
-          const moved = structuredClone(orig);
-          translate(moved, dx, dy);
-          st.figure.elements[i] = moved;
-        });
+        for (const el of st.figure.elements) {
+          const o = op.originals.get(el.id);
+          if (!o) continue;
+          const target = el.type === 'text' ? el : el.def;
+          target.x = o.x + dx;
+          target.y = o.y + dy;
+        }
       }, { history: false, reason: 'drag' });
     } else if (op?.kind === 'box') {
       op.current = world;
@@ -623,23 +914,46 @@ export class FigureEditor {
       const ids = new Set(op.additive ? op.base : []);
       for (const el of this.doc.elements) {
         if (!el.visible) continue;
-        const b = bounds(el);
-        if (b.minX >= x1 && b.maxX <= x2 && b.minY >= y1 && b.maxY <= y2) ids.add(el.id);
+        const b = bounds(el, this.geo.get(el.id));
+        if (b && b.minX >= x1 && b.maxX <= x2 && b.minY >= y1 && b.maxY <= y2) ids.add(el.id);
       }
       this.selection = ids;
       this.onSelect([...ids]);
-    } else if (this.draft) {
-      this.draft.cursor = this.snap(world, e);
     } else if (this.tool !== 'select') {
-      this.snap(world, e);
+      this.hover(world, e);
     } else {
       const el = this.hit(world);
       this.hoverId = el?.id || null;
       this.snapMark = null;
-      this.svg.style.cursor = this.hitHandle(screen) ? 'crosshair' : el && !el.locked ? 'move' : '';
+      const draggable = el && !el.locked && (el.type !== 'point' || el.def.kind === 'free' || el.def.kind === 'on');
+      this.svg.style.cursor = this.hitHandle(screen) ? 'crosshair' : draggable ? 'move' : el ? 'pointer' : '';
     }
     this.render();
     this.status();
+  }
+
+  /** 作図ツールでポインタを動かしたとき: 吸着先の表示とプレビュー */
+  hover(world, e) {
+    this.hoverId = null;
+    this.snapMark = null;
+    const kinds = this.stepKinds(this.draft?.inputs.length || 0);
+    const objKinds = kinds.filter((k) => k !== 'point' && k !== 'pos');
+    const pt = kinds.includes('point') && this.pointAt(world);
+    if (!pt && objKinds.length) {
+      const obj = this.objectAt(world, objKinds);
+      if (obj) {
+        this.hoverId = obj.id;
+        if (this.draft) this.draft.cursor = null;
+        return;
+      }
+    }
+    if (kinds.includes('point')) {
+      const cand = this.pointCandidate(world, e);
+      this.snapMark = cand.mark === 'free' ? null : { x: cand.x, y: cand.y, kind: cand.mark };
+      if (this.draft) this.draft.cursor = cand;
+    } else if (kinds.includes('pos') && this.draft) {
+      this.draft.cursor = this.gridSnap(world, e);
+    }
   }
 
   pointerUp(e) {
@@ -650,28 +964,28 @@ export class FigureEditor {
       this.render();
       return;
     }
-    if (op?.kind === 'handle' || op?.kind === 'move') {
+    if (op && op.kind !== 'pan') {
       this.snapMark = null;
       this.store.emit('drag-end');
       this.render();
       return;
     }
     const d = this.draft;
-    if (d && ['segment', 'arrow', 'rect', 'circle', 'ellipse'].includes(d.tool) && d.downAt) {
-      // ドラッグして離した → 確定. その場で離した → 2 回目のクリック待ち
-      const moved = dist(d.downAt, this.localPoint(e)) > 4;
+    if (d?.downAt && d.inputs.length === 1) {
+      // ドラッグして離した → 2 点目もそこに決める. その場で離した → 2 回目のクリック待ち
+      const screen = this.localPoint(e);
+      const moved = dist(d.downAt, screen) > 4;
       d.downAt = null;
-      if (moved) this.commitDraft();
+      if (moved) this.addInput(this.view.toWorld(screen), e, screen);
+      this.render();
+      this.status();
     }
   }
 
   doubleClick(e) {
     const d = this.draft;
-    if (d && ['polygon', 'polyline', 'curve'].includes(d.tool)) {
-      // ダブルクリックの 2 回目のクリックで入った重複点を除く
-      const n = d.points.length;
-      if (n >= 2 && dist(d.points[n - 1], d.points[n - 2]) * this.view.ppu < 4) d.points.pop();
-      this.commitDraft();
+    if (d && this.toolInfo.open) {
+      if (d.inputs.length >= 2) this.commitDraft();
       return;
     }
     if (this.tool === 'select' && Date.now() - (this.lastCommit || 0) > 400) {
@@ -708,9 +1022,10 @@ export class FigureEditor {
       return true;
     }
     if (key === 'Backspace' && this.draft) {
-      this.draft.points.pop();
-      if (!this.draft.points.length) this.cancelDraft();
+      this.draft.inputs.pop();
+      if (!this.draft.inputs.length) this.cancelDraft();
       this.render();
+      this.status();
       return true;
     }
     if ((key === 'Delete' || key === 'Backspace') && this.selection.size) {
@@ -740,10 +1055,17 @@ export class FigureEditor {
       return true;
     }
     if (key.startsWith('Arrow') && this.selection.size) {
-      const step = e.shiftKey ? 1 : Number(this.settings.gridSize) || 0.5;
+      const base = this.settings.snap ? Number(this.settings.gridSize) || 0.5 : 0.1;
+      const step = e.shiftKey ? base * 5 : base;
       const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[key];
+      const ids = new Set(movableRoots(this.doc, this.selection).map((el) => el.id));
       this.store.update((st) => {
-        for (const el of st.figure.elements) if (this.selection.has(el.id) && !el.locked) translate(el, dx, dy);
+        for (const el of st.figure.elements) {
+          if (!ids.has(el.id)) continue;
+          const target = el.type === 'text' ? el : el.def;
+          target.x += dx;
+          target.y += dy;
+        }
       }, { key: 'nudge' });
       return true;
     }
@@ -763,32 +1085,57 @@ export class FigureEditor {
     return false;
   }
 
+  /** 選択中の要素と、それに依存する図形を消す */
   deleteSelection() {
-    const ids = new Set([...this.selection].filter((id) => !this.element(id)?.locked));
-    if (!ids.size) return;
+    const unlocked = [...this.selection].filter((id) => !this.element(id)?.locked);
+    if (!unlocked.length) return;
+    const ids = withDependents(this.doc, unlocked);
+    const extra = ids.size - unlocked.length;
     this.store.update((st) => {
       st.figure.elements = st.figure.elements.filter((el) => !ids.has(el.id));
     });
     this.setSelection([]);
+    if (extra > 0) this.flash(`依存する ${extra} 個の図形も削除しました (Ctrl+Z で元に戻せます)`);
   }
 
+  /** 選択中の要素を、元になる点ごとコピーする */
   copy() {
-    this.clipboard = structuredClone(this.selectedElements());
+    if (!this.selection.size) return;
+    const ids = withAncestors(this.doc, this.selection);
+    this.clipboard = { elements: structuredClone(this.doc.elements.filter((el) => ids.has(el.id))), selected: [...this.selection] };
   }
 
   paste() {
-    if (!this.clipboard.length) return;
-    const g = Number(this.settings.gridSize) || 0.5;
-    const copies = this.clipboard.map((el) => {
+    if (!this.clipboard.elements?.length) return;
+    const map = new Map(this.clipboard.elements.map((el) => [el.id, createElement(el.type).id]));
+    const taken = new Set();
+    const copies = this.clipboard.elements.map((el) => {
       const c = structuredClone(el);
-      c.id = createElement(el.type).id;
+      const remap = (obj) => {
+        for (const k of Object.keys(obj)) if (typeof obj[k] === 'string' && map.has(obj[k])) obj[k] = map.get(obj[k]);
+      };
+      remap(c);
+      if (c.def) remap(c.def);
+      if (c.points) c.points = c.points.map((id) => map.get(id) ?? id);
       c.locked = false;
-      translate(c, g, -g);
+      // 自由な点と文字を少しずらし、点には新しい名前を付ける
+      if (c.type === 'text') {
+        c.x += 0.5;
+        c.y -= 0.5;
+      } else if (c.type === 'point') {
+        if (c.def.kind === 'free') {
+          c.def.x += 0.5;
+          c.def.y -= 0.5;
+        }
+        if (c.label) {
+          c.label = nextPointLabel(this.doc, taken);
+          taken.add(c.label);
+        }
+      }
       return c;
     });
-    this.clipboard = structuredClone(copies);
     this.store.update((st) => st.figure.elements.push(...copies));
-    this.setSelection(copies.map((c) => c.id));
+    this.setSelection(this.clipboard.selected.map((id) => map.get(id)));
   }
 
   /** 重なり順 (レイヤー) の変更 */
