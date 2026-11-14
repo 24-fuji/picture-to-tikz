@@ -358,12 +358,12 @@ export class OutputPane {
     this.statusEl.className = `preview-status ${kind}`;
   }
 
-  async compileWithServer(engine) {
+  async compileWithServer(engine, source) {
     try {
       const res = await fetch(new URL('api/compile', location.href), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: this.result.compileSource, engine }),
+        body: JSON.stringify({ source, engine }),
       });
       return await res.json();
     } catch (err) {
@@ -371,10 +371,10 @@ export class OutputPane {
     }
   }
 
-  async compileInBrowser() {
+  async compileInBrowser(source) {
     try {
       const { compileInBrowser, standaloneSvg } = await import('./browser-tex.js');
-      const data = await compileInBrowser(this.result.compileSource);
+      const data = await compileInBrowser(source);
       // 表示・保存用にフォントを埋め込んだ単体の SVG にする
       if (data.ok) data.svg = await standaloneSvg(data.svg);
       return data;
@@ -384,10 +384,10 @@ export class OutputPane {
   }
 
   /** ブラウザ内 LuaLaTeX (日本語対応). PDF を作り、プレビュー用に画像にする */
-  async compileInBrowserLua() {
+  async compileInBrowserLua(source) {
     try {
       const { compileLuaLaTeX, pdfToPng } = await import('./browser-lualatex.js');
-      const data = await compileLuaLaTeX(this.result.compileSource, (ratio) => {
+      const data = await compileLuaLaTeX(source, (ratio) => {
         this.setStatus(`ブラウザ内 LuaLaTeX を準備中… TeX Live を読み込んでいます (${Math.round(ratio * 100)}%)`, 'busy');
       });
       if (data.ok) data.png = URL.createObjectURL(await pdfToPng(data.pdf, 2));
@@ -400,6 +400,8 @@ export class OutputPane {
   async compile(force = false) {
     if (!this.result || !this.server.checked) return;
     const key = this.key();
+    // 始めた時点の文書とエンジンでコンパイルする (読み込みを待つ間に図が変わっても、組み合わせがずれないように)
+    const source = this.result.compileSource;
     if (!force && key === this.lastCompiled) return;
     this.scheduleCompile.cancel?.();
     // 実行中なら終わってからもう一度 (ブラウザ内 TeX は 1 つずつしか動かせない)
@@ -413,7 +415,7 @@ export class OutputPane {
     const engine = this.resolveEngine();
     this.setStatus({ browser: 'ブラウザ内の TeX でコンパイル中…', 'browser-lua': 'ブラウザ内 LuaLaTeX でコンパイル中…' }[engine] || 'コンパイル中…', 'busy');
     const started = performance.now();
-    const data = engine === 'browser' ? await this.compileInBrowser() : engine === 'browser-lua' ? await this.compileInBrowserLua() : await this.compileWithServer(engine.slice(7));
+    const data = engine === 'browser' ? await this.compileInBrowser(source) : engine === 'browser-lua' ? await this.compileInBrowserLua(source) : await this.compileWithServer(engine.slice(7), source);
     this.running = false;
     this.compileBtn.disabled = false;
     this.previewStage.classList.remove('busy');
@@ -439,7 +441,7 @@ export class OutputPane {
       this.applyZoom();
     } else {
       this.setStatus(`✗ ${data.message || 'コンパイルに失敗しました'}${data.engine && !data.hint ? ` (${data.engine})` : ''}`, 'error');
-      this.showErrors(data);
+      this.showErrors(data, source);
     }
     if (this.pending) {
       this.pending = false;
@@ -447,8 +449,8 @@ export class OutputPane {
     }
   }
 
-  showErrors(data) {
-    const src = this.result.compileSource.split('\n');
+  showErrors(data, source) {
+    const src = source.split('\n');
     const items = (data.errors || []).map((e) =>
       h(
         'li',
