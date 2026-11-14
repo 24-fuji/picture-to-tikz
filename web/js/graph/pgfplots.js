@@ -3,7 +3,7 @@
 import { fmt } from '../util.js';
 import { ColorRegistry, labelToTeX, needsUnicodeEngine, needsAmssymb, plainText } from '../tex.js';
 import { parseExpr, toPgf, toTeX, exprToLatex } from './expr.js';
-import { SERIES_TYPES, restrictRange } from './model.js';
+import { SERIES_TYPES, restrictRange, tickStep, axisCrossing } from './model.js';
 
 const opts = (list) => (list.length ? `[${list.join(', ')}]` : '');
 
@@ -160,23 +160,28 @@ export function generateGraph(doc, { standalone = true, comments = true, digits 
   // 系列を先に変換 (使う色を集めるため)
   const blocks = visible.map((s) => ({ id: s.id, name: `${SERIES_TYPES[s.type].short}: ${seriesSummary(s)}`, lines: seriesToPgf(s, ax, ctx) }));
 
+  // 画面と同じになるよう、置き方に関わるものはすべて書く:
+  // 軸の枠の大きさ (scale only axis)、目盛り間隔、目盛りの数字の書き方、軸の名前の位置
   const a = [];
-  a.push(`width=${n(ax.width)}cm, height=${n(ax.height)}cm`);
+  a.push('scale only axis', `width=${n(ax.width)}cm, height=${n(ax.height)}cm`);
   if (ax.lines && ax.lines !== 'box') a.push(`axis lines=${ax.lines}`);
   a.push(`xmin=${n(ax.xmin)}, xmax=${n(ax.xmax)}`, `ymin=${n(ax.ymin)}, ymax=${n(ax.ymax)}`);
+  a.push(`xtick distance=${n(tickStep(ax, 'x'))}, ytick distance=${n(tickStep(ax, 'y'))}`);
+  a.push('scaled ticks=false, tick label style={/pgf/number format/fixed, /pgf/number format/precision=4, /pgf/number format/1000 sep={}}');
   const xl = labelToTeX(ax.xlabel, 'auto');
   const yl = labelToTeX(ax.ylabel, 'auto');
   if (xl) a.push(`xlabel={${xl}}`);
   if (yl) a.push(`ylabel={${yl}}`);
   if (ax.lines === 'middle') {
-    // 軸ラベルを矢印の先に置く (pgfplots の定番の書き方)
-    if (xl) a.push('xlabel style={anchor=west}');
-    if (yl) a.push('ylabel style={anchor=south}');
+    // 軸の名前は矢印の先 (x は右、y は上) に置く
+    const cross = axisCrossing(ax);
+    const fy = (cross.y - ax.ymin) / (ax.ymax - ax.ymin || 1);
+    const fx = (cross.x - ax.xmin) / (ax.xmax - ax.xmin || 1);
+    if (xl) a.push(`xlabel style={at={(axis description cs:1,${fmt(fy, 4)})}, anchor=west}`);
+    if (yl) a.push(`ylabel style={at={(axis description cs:${fmt(fx, 4)},1)}, anchor=south}`);
   }
   const title = labelToTeX(ax.title, 'auto');
   if (title) a.push(`title={${title}}`);
-  if (parseFloat(ax.xtick) > 0) a.push(`xtick distance=${n(parseFloat(ax.xtick))}`);
-  if (parseFloat(ax.ytick) > 0) a.push(`ytick distance=${n(parseFloat(ax.ytick))}`);
   if (ax.equal) a.push('axis equal image');
   if (ctx.anyLegend && ax.legend !== 'none') a.push(`legend pos=${ax.legend}`, 'legend cell align=left');
 

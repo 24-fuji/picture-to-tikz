@@ -3,9 +3,10 @@
 // GeoGebra 3D と同じく、床面 (z = 0) をクリックして点を置き、点を使って立体を作る.
 // 何もない所をドラッグすると視点が回り、点をドラッグすると水平に (Shift で上下に) 動く.
 
-import { s, clamp } from '../util.js';
+import { s, clamp, fmt } from '../util.js';
 import { labelToTeX, fontSizePt, cssColor } from '../tex.js';
-import { renderLabel, strokeAttrs, fillAttrs, arrowHeads, PT_PER_UNIT } from '../figure/render.js';
+import { renderLabel, strokeAttrs, fillAttrs, arrowEnds, PT_PER_UNIT } from '../figure/render.js';
+import { runArrow, chainPieces } from './tikz.js';
 import {
   createSolidElement,
   resolveSolid,
@@ -312,15 +313,29 @@ export class SolidEditor {
         if (!item || !el.style.stroke) continue;
         const style = hidden ? { ...el.style, dash: 'dashed' } : el.style;
         const g = s('g', { 'data-id': el.id, class: `el ${cls}` });
-        for (const line of item.lines) {
-          for (const r of line.runs) {
-            if (r.hidden !== hidden) continue;
-            const a = scr(add(line.p1, mul(sub(line.p2, line.p1), r.t0)));
-            const b = scr(add(line.p1, mul(sub(line.p2, line.p1), r.t1)));
-            g.append(s('path', { d: `M${a.x},${a.y} L${b.x},${b.y}`, fill: 'none', ...strokeAttrs(style, view) }));
-            if (el.type === 'segment' && el.style.arrow !== 'none') {
-              g.append(...arrowHeads([a, b], { ...style, arrow: r.t1 > 1 - 1e-9 ? (r.t0 < 1e-9 ? el.style.arrow : el.style.arrow.replace('<', '')) : r.t0 < 1e-9 ? el.style.arrow.replace('>', '') : 'none' }, view));
+        const lineAttrs = { fill: 'none', ...strokeAttrs(style, view), 'stroke-linejoin': 'round' };
+        const at = (line, t) => add(line.p1, mul(sub(line.p2, line.p1), t));
+        if (el.type === 'segment' && el.style.arrow && el.style.arrow !== 'none') {
+          for (const line of item.lines) {
+            for (const r of line.runs) {
+              if (r.hidden !== hidden) continue;
+              // 矢印は線分の端を含む部分にだけ付ける
+              const arr = arrowEnds([scr(at(line, r.t0)), scr(at(line, r.t1))], { ...style, arrow: runArrow(el.style.arrow, r) }, view);
+              g.append(s('path', { d: `M${arr.pts[0].x},${arr.pts[0].y} L${arr.pts[1].x},${arr.pts[1].y}`, ...lineAttrs }), ...arr.nodes);
             }
+          }
+        } else {
+          // 出力 (tikz.js) と同じく、つながる線を 1 本の折れ線にまとめて描く
+          const where = new Map();
+          const key = (p) => {
+            const k = `${fmt(p.x, 2)},${fmt(p.y, 2)},${fmt(p.z, 2)}`;
+            if (!where.has(k)) where.set(k, p);
+            return k;
+          };
+          const pieces = item.lines.flatMap((line) => line.runs.filter((r) => r.hidden === hidden).map((r) => ({ from: key(at(line, r.t0)), to: key(at(line, r.t1)) })));
+          for (const { path, closed } of chainPieces(pieces)) {
+            const pts = path.map((k) => scr(where.get(k)));
+            g.append(s('path', { d: `M${pts.map((p) => `${p.x},${p.y}`).join(' L')}${closed ? ' Z' : ''}`, ...lineAttrs }));
           }
         }
         for (const curve of item.curves) {
@@ -329,7 +344,7 @@ export class SolidEditor {
             const point = circlePoint(curve.c, curve.r, curve.e1, curve.e2);
             const n = Math.max(4, Math.ceil((r.t1 - r.t0) / 3));
             const pts = Array.from({ length: n + 1 }, (_, i) => scr(point(r.t0 + ((r.t1 - r.t0) * i) / n)));
-            g.append(s('path', { d: `M${pts.map((p) => `${p.x},${p.y}`).join(' L')}`, fill: 'none', ...strokeAttrs(style, view) }));
+            g.append(s('path', { d: `M${pts.map((p) => `${p.x},${p.y}`).join(' L')}`, ...lineAttrs }));
           }
         }
         if (g.childNodes.length) nodes.push(g);
@@ -343,7 +358,7 @@ export class SolidEditor {
       const color = el.style.stroke ? cssColor(el.style.stroke, el.style.strokeTint) : '#000';
       const g = s('g', { 'data-id': el.id, class: `el ${cls}` });
       const label = (tex, at, pos, px = fontPx) => {
-        if (tex) g.append(renderLabel(tex, at, pos, px, color).node);
+        if (tex) g.append(renderLabel(tex, at, pos, px, color, { ptPx }).node);
       };
       if (el.type === 'point') {
         const c = scr(g3);

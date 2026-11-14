@@ -241,7 +241,7 @@ test('pgfplots: グリッドは出力しない (以前の保存データでも)'
 });
 
 test('目盛り間隔は pgfplots と同じ規則', () => {
-  const ax = createGraphDoc().axis; // 8cm × 7cm, x: -4..4, y: -3..5
+  const ax = createGraphDoc().axis; // 軸の枠 7cm × 6cm, x: -4..4, y: -3..5
   assert.equal(tickStep(ax, 'x'), 2);
   assert.equal(tickStep(ax, 'y'), 2);
   assert.equal(tickStep({ ...ax, xtick: '0.5' }, 'x'), 0.5);
@@ -498,4 +498,82 @@ test('記号パレット: 大学以降の書き方は最後のまとまりに分
   const hs = SYMBOL_GROUPS.filter((g) => !g.title.startsWith('大学以降')).flatMap((g) => g.items.map((i) => i[0]));
   for (const t of ['prod', 'exp', 'ln', 'binom', 'forall', 'leq', 'approx']) assert.ok(!hs.some((x) => new RegExp(`\\\\${t}(?![A-Za-z])`).test(x)), t);
   for (const t of ['\\leqq', '\\geqq', '\\fallingdotseq', '\\log_{#?}#0', 'e^{#0}', '{}_{#?}\\mathrm{C}_{#?}', '\\mathbb{R}']) assert.ok(hs.includes(t), t);
+});
+
+/* ---------------- 画面と TeX の出力を同じにする ---------------- */
+
+import { axisBox, axisCrossing, tickLabel } from '../web/js/graph/model.js';
+import { smoothControls } from '../web/js/figure/model.js';
+import { runArrow, chainPieces } from '../web/js/solid/tikz.js';
+import { tikzArrowShape } from '../web/js/figure/render.js';
+import { splitLabel, forMathLive } from '../web/js/labels.js';
+import { arrowOption } from '../web/js/tex.js';
+
+test('グラフ: 置き方に関わるものはすべて出力に書く (画面と同じ寸法)', () => {
+  const doc = createGraphDoc();
+  const { code } = generateGraph(doc);
+  assert.ok(code.includes('scale only axis'));
+  assert.ok(code.includes('width=7cm, height=6cm'));
+  assert.ok(code.includes('xtick distance=2, ytick distance=2'), '目盛り間隔は自動でも書く');
+  assert.ok(code.includes('scaled ticks=false'));
+  assert.ok(code.includes('/pgf/number format/fixed'));
+  // 中央で交わる軸: 軸の名前は矢印の先
+  assert.ok(code.includes('xlabel style={at={(axis description cs:1,0.375)}, anchor=west}'));
+  assert.ok(code.includes('ylabel style={at={(axis description cs:0.5,1)}, anchor=south}'));
+  doc.axis.lines = 'box';
+  assert.ok(!generateGraph(doc).code.includes('xlabel style'), '枠のときは pgfplots の既定の位置');
+});
+
+test('グラフ: 軸の枠の大きさ・交点・目盛りの数字', () => {
+  const ax = { width: 6, height: 5, xmin: -2, xmax: 4, ymin: -1, ymax: 3, equal: false };
+  assert.deepEqual(axisBox(ax), { w: 6 * 28.4528, h: 5 * 28.4528 });
+  // 縦横をそろえると 1 目盛り 1cm (短い方に合わせる)
+  const eq = axisBox({ ...ax, equal: true });
+  assert.ok(Math.abs(eq.w - 6 * 28.4528) < 1e-9 && Math.abs(eq.h - 4 * 28.4528) < 1e-9);
+  assert.deepEqual(axisCrossing({ xmin: 1, xmax: 5, ymin: -2, ymax: 3 }), { x: 1, y: 0 });
+  assert.deepEqual([0.5, -2, 0.125, 1000, 1 / 3, -0.00001, 0].map(tickLabel), ['$0.5$', '$-2$', '$0.125$', '$1000$', '$0.3333$', '$0$', '$0$']);
+});
+
+test('TikZ と同じ形: 標準の矢印も arrows.meta で同じ形にする', () => {
+  assert.deepEqual(arrowOption('->', 'to'), { option: '->', library: 'arrows.meta' });
+  const doc = createFigureDoc();
+  const a = freePoint(0, 0);
+  const b = freePoint(2, 0);
+  doc.elements.push(a, b, createElement('segment', { a: a.id, b: b.id, style: { arrow: '->' } }));
+  assert.ok(generateFigure(doc).code.includes('\\usetikzlibrary{arrows.meta}'));
+  // 線を矢印の中で止める長さ (pt): Stealth は 3pt + 4.5 × 線の太さ の長さ
+  const st = tikzArrowShape('Stealth', 0.4);
+  assert.ok(Math.abs(st.pts[1][0] + 4.8) < 1e-9);
+  assert.ok(st.shorten > 0 && st.shorten < 4.8);
+  assert.ok(Math.abs(tikzArrowShape('to', 0.4).shorten - 0.4) < 1e-9);
+  assert.ok(Math.abs(tikzArrowShape('stealth', 0.4).shorten - 2) < 1e-9);
+});
+
+test('TikZ と同じ形: なめらかな曲線の端の制御点は端の点', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 0 }, { x: 3, y: 1 }];
+  const c = smoothControls(pts, false);
+  assert.deepEqual(c[0].c1, pts[0]);
+  assert.deepEqual(c[c.length - 1].c2, pts[3]);
+  assert.ok(Math.abs(c[1].c1.x - (1 + (2 - 0) * 0.2775 * 0.5)) < 1e-12);
+});
+
+test('立体図形: 分かれた線分の矢印は端を含む部分だけ. つながる線は 1 本にまとめる', () => {
+  assert.equal(runArrow('<->', { t0: 0, t1: 0.5 }), '<-');
+  assert.equal(runArrow('<->', { t0: 0.5, t1: 1 }), '->');
+  assert.equal(runArrow('->', { t0: 0, t1: 0.4 }), 'none');
+  assert.equal(runArrow('<->', { t0: 0, t1: 1 }), '<->');
+  const ch = chainPieces([{ from: 'A', to: 'B' }, { from: 'C', to: 'B' }, { from: 'C', to: 'A' }, { from: 'X', to: 'Y' }]);
+  assert.deepEqual(ch, [{ path: ['A', 'B', 'C'], closed: true }, { path: ['X', 'Y'], closed: false }]);
+});
+
+test('画面のラベル: 文字と数式に分け、MathLive では TeX と同じ寸法になる書き方で描く', () => {
+  assert.deepEqual(splitLabel('時間 $t$ [s] \\$5'), [
+    { math: false, text: '時間 ' },
+    { math: true, text: 't' },
+    { math: false, text: ' [s] \\$5' },
+  ]);
+  assert.equal(forMathLive('\\lim_{x\\to 0} f(x)'), '\\lim\\nolimits_{x\\to 0} f(x)');
+  assert.equal(forMathLive('\\lim\\limits_{n}'), '\\lim\\limits_{n}');
+  assert.equal(forMathLive('\\overrightarrow{AB}'), '\\vec{AB}');
+  assert.equal(forMathLive('(x+1)^2 + \\left(y\\right)^2'), '(x+1)\\vphantom{x}^2 + \\left(y\\right)^2');
 });

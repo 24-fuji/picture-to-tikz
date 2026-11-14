@@ -38,8 +38,8 @@ export function createGraphDoc() {
       title: '',
       xtick: '',
       ytick: '',
-      width: 8,
-      height: 7,
+      width: 7,
+      height: 6,
       equal: false,
       legend: 'north west',
       origin: true,
@@ -100,22 +100,58 @@ export function ticks(min, max, step) {
   return out;
 }
 
+/** 1cm あたりの pt */
+const PT_PER_CM = 28.4528;
+
 /**
  * 目盛り間隔. 指定がなければ pgfplots と同じ規則で決める
- * (pgfplotsticks.code.tex: 目盛り数 = max(4, ⌊軸の長さ / 35pt⌋ + 1)、間隔の仮数を 1, 2, 5 に丸める)
+ * (pgfplotsticks.code.tex: 目盛り数 = max(4, ⌊軸の長さ / 35pt⌋ + 1)、間隔の仮数を 1, 2, 5 に丸める).
+ * 出力には必ずこの間隔を書くので、画面と TeX で目盛りは同じになる
  */
 export function tickStep(axis, which) {
   const explicit = parseFloat(axis[which === 'x' ? 'xtick' : 'ytick']);
   if (explicit > 0) return explicit;
   const range = Math.abs(which === 'x' ? axis.xmax - axis.xmin : axis.ymax - axis.ymin) || 1;
-  // width / height は目盛りの数字などを含む全体の大きさなので、軸の長さはおよそ 45pt 短い
-  const lengthPt = (which === 'x' ? axis.width : axis.height) * 28.4528 - 45;
+  const box = axisBox(axis);
+  const lengthPt = which === 'x' ? box.w : box.h;
   const count = Math.max(4, Math.trunc(lengthPt / 35) + 1);
   const raw = range / (count - 1);
   const exp = Math.floor(Math.log10(raw));
   const m = raw / 10 ** exp;
   const nice = m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10;
   return nice * 10 ** exp;
+}
+
+/**
+ * 軸の枠の大きさ (pt). 出力は scale only axis なので、枠がちょうど width × height になる.
+ * 縦横の目盛りをそろえる (axis equal image) ときは、1 目盛りの長さを短い方に合わせて枠を縮める
+ */
+export function axisBox(axis) {
+  let w = Math.max(0.5, Number(axis.width) || 8) * PT_PER_CM;
+  let h = Math.max(0.5, Number(axis.height) || 7) * PT_PER_CM;
+  if (axis.equal) {
+    const xr = Math.abs(axis.xmax - axis.xmin) || 1;
+    const yr = Math.abs(axis.ymax - axis.ymin) || 1;
+    const u = Math.min(w / xr, h / yr);
+    w = xr * u;
+    h = yr * u;
+  }
+  return { w, h };
+}
+
+/** 軸が交わる位置 (axis lines=middle): 0 を範囲内に収めた値 */
+export function axisCrossing(axis) {
+  const c = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  return { x: c(0, axis.xmin, axis.xmax), y: c(0, axis.ymin, axis.ymax) };
+}
+
+/**
+ * 目盛りの数字 (TeX). 出力の tick label style (fixed, 小数 4 桁まで, 桁区切りなし) と同じ書き方
+ */
+export function tickLabel(v) {
+  let t = (Math.round(v * 1e4) / 1e4).toFixed(4).replace(/\.?0+$/, '');
+  if (t === '-0') t = '0';
+  return `$${t}$`;
 }
 
 /** restrict y to domain の範囲 (表示範囲より少し広め) */

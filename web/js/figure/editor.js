@@ -223,6 +223,7 @@ export class FigureEditor {
   }
 
   renderNow() {
+    this.view.scale = Number(this.settings.scale) > 0 ? Number(this.settings.scale) : 1;
     this.geo = resolveFigure(this.doc);
     const fig = { doc: this.doc, geo: this.geo, extent: figureExtent(this.doc, this.geo) };
     this.renderPaper();

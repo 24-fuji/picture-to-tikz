@@ -195,7 +195,10 @@ export function smoothControls(pts, closed, tension = 0.5) {
     const p1 = get(i);
     const p2 = get(i + 1);
     const p3 = get(i + 2);
-    list.push({ p0: p1, c1: { x: p1.x + (p2.x - p0.x) * k, y: p1.y + (p2.y - p0.y) * k }, c2: { x: p2.x - (p3.x - p1.x) * k, y: p2.y - (p3.y - p1.y) * k }, p3: p2 });
+    // 閉じていない曲線は、TikZ (pgflibraryplothandlers) と同じく最初と最後の制御点を端の点にする
+    const c1 = !closed && i === 0 ? { ...p1 } : { x: p1.x + (p2.x - p0.x) * k, y: p1.y + (p2.y - p0.y) * k };
+    const c2 = !closed && i === n - 2 ? { ...p2 } : { x: p2.x - (p3.x - p1.x) * k, y: p2.y - (p3.y - p1.y) * k };
+    list.push({ p0: p1, c1, c2, p3: p2 });
   }
   return list;
 }

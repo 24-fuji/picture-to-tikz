@@ -20,6 +20,7 @@ import { SolidEditor, SOLID_TOOLS, SOLID_TOOL_GROUPS } from './solid/editor.js';
 import { SolidInspector } from './solid/inspector.js';
 import { generateSolid } from './solid/tikz.js';
 import { OutputPane } from './output.js';
+import { prepareLabels, onLabelsReady } from './labels.js';
 import { helpContent } from './help.js';
 import { FIGURE_SAMPLES, GRAPH_SAMPLES, SOLID_SAMPLES } from './samples.js';
 
@@ -622,6 +623,9 @@ requestAnimationFrame(() => {
   if (ui.mode === 'figure') figure.fit();
   if (ui.mode === 'solid') solid.fit();
 });
+// 画面の文字を TeX と同じ寸法で組む準備 (できたら描き直す)
+onLabelsReady(() => [figure, solid, graph].forEach((ed) => ed.render()));
+prepareLabels();
 
 // デバッグ・動作確認用
 window.p2t = { store, figure, solid, graph, math, output };
