@@ -8,6 +8,9 @@ import { ICONS } from '../icons.js';
 /** 種類に合ったアイコン (折れ線・曲線・三角形・矢印なども区別する) */
 function iconFor(el) {
   if (el.type === 'segment') return el.style.arrow !== 'none' ? 'arrow' : 'segment';
+  if (el.type === 'point') return { mid: 'midpoint', intersect: 'intersect' }[el.def.kind] || 'point';
+  if (el.type === 'line') return { through: 'line', ray: 'ray', perp: 'perp', parallel: 'parallel', bisector: 'bisector', anglebisector: 'anglebisector', tangent: 'tangent' }[el.def.kind];
+  if (el.type === 'circle' && el.def.kind === 'three') return 'circle3';
   if (el.type === 'polygon') {
     if (el.smooth) return 'curve';
     if (!el.closed) return 'polyline';
@@ -29,7 +32,7 @@ export class LayersPanel {
     const els = this.store.state.figure.elements;
     const sig = JSON.stringify([
       [...this.editor.selection],
-      els.map((el) => [el.id, displayName(el), el.visible, el.locked, category(el), iconFor(el)]),
+      els.map((el) => [el.id, displayName(el, this.store.state.figure), el.visible, el.locked, category(el), iconFor(el)]),
     ]);
     if (sig === this.signature) return;
     if (this.container.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
@@ -59,7 +62,7 @@ export class LayersPanel {
       });
       if (key === 'visible' || key === 'locked') this.editor.render();
     };
-    const name = h('span', { class: 'layer-name', title: 'ダブルクリックで名前を変更' }, displayName(el));
+    const name = h('span', { class: 'layer-name', title: 'ダブルクリックで名前を変更' }, displayName(el, this.store.state.figure));
     const li = h(
       'li',
       {
@@ -125,7 +128,7 @@ export class LayersPanel {
   }
 
   rename(el, nameEl) {
-    const input = h('input', { type: 'text', class: 'txt layer-rename', value: el.name || '', placeholder: displayName(el) });
+    const input = h('input', { type: 'text', class: 'txt layer-rename', value: el.name || '', placeholder: displayName(el, this.store.state.figure) });
     nameEl.replaceWith(input);
     input.focus();
     let finished = false;

@@ -1,90 +1,87 @@
 // デモ用のサンプル
 
-import { createFigureDoc, createElement as E } from './figure/model.js';
+import { createFigureDoc, createElement as E, freePoint } from './figure/model.js';
 import { createGraphDoc, createSeries } from './graph/model.js';
 
-const P = (x, y) => ({ x, y });
+/** 図のサンプルを組み立てる. P(x, y, props) は点を作って id を返す (点は打たず、名前だけ) */
+function figure(build) {
+  const doc = createFigureDoc();
+  const add = (el) => {
+    doc.elements.push(el);
+    return el.id;
+  };
+  const P = (x, y, props = {}) => add(freePoint(x, y, { dot: false, ...props }));
+  build(add, P);
+  return doc;
+}
 
 export const FIGURE_SAMPLES = [
   {
     id: 'pythagoras',
     label: '直角三角形 (三平方の定理)',
-    build() {
-      const doc = createFigureDoc();
-      doc.elements.push(
-        E('polygon', {
-          points: [P(0, 0), P(4, 0), P(4, 3)],
-          vertexLabels: ['A', 'C', 'B'],
-          edgeLabels: ['b', 'a', 'c'],
-          style: { width: 'thick', fill: 'cyan', fillTint: 15 },
-        }),
-        E('angle', { a: P(0, 0), o: P(4, 0), b: P(4, 3), kind: 'right', radius: 0.5 }),
-        E('angle', { a: P(4, 0), o: P(0, 0), b: P(4, 3), radius: 0.8, label: 'θ', style: { stroke: 'red', fill: 'red', fillTint: 20 } }),
-        E('text', { x: 2, y: -1.3, text: 'a^2 + b^2 = c^2', size: 'large' }),
-      );
-      return doc;
-    },
+    build: () =>
+      figure((add, P) => {
+        const A = P(0, 0, { label: 'A' });
+        const C = P(4, 0, { label: 'C' });
+        const B = P(4, 3, { label: 'B' });
+        add(E('polygon', { points: [A, C, B], edgeLabels: ['b', 'a', 'c'], style: { width: 'thick', fill: 'cyan', fillTint: 15 } }));
+        add(E('angle', { a: A, o: C, b: B, kind: 'right', radius: 0.5 }));
+        add(E('angle', { a: C, o: A, b: B, radius: 0.8, label: 'θ', style: { stroke: 'red', fill: 'red', fillTint: 20 } }));
+        add(E('text', { x: 2, y: -1.3, text: 'a^2 + b^2 = c^2', size: 'large' }));
+      }),
   },
   {
     id: 'tangent',
     label: '円と接線',
-    build() {
-      const doc = createFigureDoc();
-      const r = 2;
-      const t = Math.PI / 4;
-      const px = r * Math.cos(t);
-      const py = r * Math.sin(t);
-      doc.elements.push(
-        E('circle', { c: P(0, 0), r, style: { width: 'thick' } }),
-        E('segment', { p1: P(0, 0), p2: P(px, py), label: 'r', style: { dash: 'dashed' } }),
-        E('segment', { p1: P(px - 2 * Math.sin(t), py + 2 * Math.cos(t)), p2: P(px + 2 * Math.sin(t), py - 2 * Math.cos(t)), label: '\\ell', labelPos: 'right', style: { stroke: 'blue', width: 'thick' } }),
-        E('angle', { a: P(0, 0), o: P(px, py), b: P(px + Math.sin(t), py - Math.cos(t)), kind: 'right', radius: 0.45 }),
-        E('point', { x: 0, y: 0, label: 'O', labelPos: 'below left' }),
-        E('point', { x: px, y: py, label: 'P', labelPos: 'above right' }),
-      );
-      return doc;
-    },
+    build: () =>
+      figure((add, P) => {
+        // P を動かしても、接線は OP に垂直なまま
+        const O = P(0, 0, { label: 'O', dot: true });
+        const Pt = P(Math.SQRT2, Math.SQRT2, { label: 'P', dot: true });
+        const circle = add(E('circle', { def: { kind: 'center', c: O, p: Pt }, style: { width: 'thick' } }));
+        add(E('segment', { a: O, b: Pt, label: 'r', style: { dash: 'dashed' } }));
+        const tangent = add(E('line', { def: { kind: 'tangent', circle, p: Pt, idx: 0 }, label: '\\ell', style: { stroke: 'blue', width: 'thick' } }));
+        // 直角マーク用の、接線上の点 (名前なし)
+        const Q = add(E('point', { def: { kind: 'on', obj: tangent, t: -1 }, dot: false }));
+        add(E('angle', { a: O, o: Pt, b: Q, kind: 'right', radius: 0.45 }));
+      }),
   },
   {
     id: 'vectors',
     label: 'ベクトルの和',
-    build() {
-      const doc = createFigureDoc();
-      const arrow = { arrow: '->', arrowHead: 'Stealth', width: 'thick' };
-      doc.elements.push(
-        E('polygon', { points: [P(0, 0), P(3, 1), P(4, 3.5), P(1, 2.5)], closed: true, style: { stroke: null, fill: 'orange', fillTint: 15 } }),
-        E('segment', { p1: P(3, 1), p2: P(4, 3.5), style: { dash: 'dashed', stroke: 'gray' } }),
-        E('segment', { p1: P(1, 2.5), p2: P(4, 3.5), style: { dash: 'dashed', stroke: 'gray' } }),
-        E('segment', { p1: P(0, 0), p2: P(3, 1), label: '\\vec{a}', labelPos: 'below right', style: { ...arrow, stroke: 'blue' } }),
-        E('segment', { p1: P(0, 0), p2: P(1, 2.5), label: '\\vec{b}', labelPos: 'left', style: { ...arrow, stroke: 'red' } }),
-        E('segment', { p1: P(0, 0), p2: P(4, 3.5), label: '\\vec{a}+\\vec{b}', labelPos: 'above left', sloped: false, style: { ...arrow, width: 'very thick' } }),
-        E('point', { x: 0, y: 0, label: 'O', labelPos: 'below left' }),
-      );
-      return doc;
-    },
+    build: () =>
+      figure((add, P) => {
+        const arrow = { arrow: '->', arrowHead: 'Stealth', width: 'thick' };
+        const O = P(0, 0, { label: 'O', dot: true });
+        const A = P(3, 1);
+        const C = P(4, 3.5);
+        const B = P(1, 2.5);
+        add(E('polygon', { points: [O, A, C, B], style: { stroke: null, fill: 'orange', fillTint: 15 } }));
+        add(E('segment', { a: A, b: C, style: { dash: 'dashed', stroke: 'gray' } }));
+        add(E('segment', { a: B, b: C, style: { dash: 'dashed', stroke: 'gray' } }));
+        add(E('segment', { a: O, b: A, label: '\\vec{a}', labelPos: 'below right', style: { ...arrow, stroke: 'blue' } }));
+        add(E('segment', { a: O, b: B, label: '\\vec{b}', labelPos: 'left', style: { ...arrow, stroke: 'red' } }));
+        add(E('segment', { a: O, b: C, label: '\\vec{a}+\\vec{b}', labelPos: 'above left', style: { ...arrow, width: 'very thick' } }));
+      }),
   },
   {
     id: 'flow',
     label: '処理の流れ (日本語・矢印)',
-    build() {
-      const doc = createFigureDoc();
-      doc.settings.showAxes = false;
-      const box = (x, label, color) => [
-        E('rect', { p1: P(x, 0), p2: P(x + 2.5, 1.2), rounded: 4, style: { width: 'thick', stroke: color, fill: color, fillTint: 15 } }),
-        E('text', { x: x + 1.25, y: 0.6, text: label }),
-      ];
-      const arrow = (x1, x2) => E('segment', { p1: P(x1, 0.6), p2: P(x2, 0.6), style: { arrow: '->', arrowHead: 'Stealth', width: 'thick' } });
-      doc.elements.push(
-        ...box(0, '入力', 'blue'),
-        arrow(2.5, 3.5),
-        ...box(3.5, '処理', 'green!60!black'),
-        arrow(6, 7),
-        ...box(7, '出力', 'red'),
-        E('segment', { p1: P(4.75, 0), p2: P(4.75, -1.2), style: { dash: 'dashed', arrow: '->' } }),
-        E('text', { x: 4.75, y: -1.5, text: 'ログ保存', size: 'small', pos: 'below' }),
-      );
-      return doc;
-    },
+    build: () =>
+      figure((add, P) => {
+        const box = (x, label, color) => {
+          add(E('rect', { a: P(x, 0), b: P(x + 2.5, 1.2), rounded: 4, style: { width: 'thick', stroke: color, fill: color, fillTint: 15 } }));
+          add(E('text', { x: x + 1.25, y: 0.6, text: label }));
+        };
+        const arrow = (x1, x2) => add(E('segment', { a: P(x1, 0.6), b: P(x2, 0.6), style: { arrow: '->', arrowHead: 'Stealth', width: 'thick' } }));
+        box(0, '入力', 'blue');
+        arrow(2.5, 3.5);
+        box(3.5, '処理', 'green!60!black');
+        arrow(6, 7);
+        box(7, '出力', 'red');
+        add(E('segment', { a: P(4.75, 0), b: P(4.75, -1.2), style: { dash: 'dashed', arrow: '->' } }));
+        add(E('text', { x: 4.75, y: -1.5, text: 'ログ保存', size: 'small', pos: 'below' }));
+      }),
   },
 ];
 
