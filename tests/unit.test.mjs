@@ -515,9 +515,7 @@ test('グラフ: 置き方に関わるものはすべて出力に書く (画面�
   const { code } = generateGraph(doc);
   assert.ok(code.includes('scale only axis'));
   assert.ok(code.includes('width=7cm, height=6cm'));
-  assert.ok(code.includes('xtick distance=2, ytick distance=2'), '目盛り間隔は自動でも書く');
-  assert.ok(code.includes('scaled ticks=false'));
-  assert.ok(code.includes('/pgf/number format/fixed'));
+  assert.ok(code.includes('ticks=none'), '軸に目盛りも数字も付けない');
   // 中央で交わる軸: 軸の名前は矢印の先
   assert.ok(code.includes('xlabel style={at={(axis description cs:1,0.375)}, anchor=west}'));
   assert.ok(code.includes('ylabel style={at={(axis description cs:0.5,1)}, anchor=south}'));
@@ -613,8 +611,8 @@ test('ラベルを動かした量は xshift / yshift で出力する (回した�
   assert.ok(gc.includes('ylabel style={xshift=-4pt, yshift=-10pt}'), gc);
   assert.ok(gc.includes('title style={yshift=3pt}'), gc);
   assert.ok(gc.includes('node[above right, xshift=2pt, yshift=2pt] {$P$}'), gc);
-  // 目盛りの線は描かない (数字は書く)
-  assert.ok(gc.includes('major tick length=0pt') && gc.includes('xtick distance='));
+  // 軸には目盛りの線も数字も付けない
+  assert.ok(gc.includes('ticks=none') && !gc.includes('xtick distance='));
   // 凡例 (式) は枠ごと動かす
   g.series.push(createSeries('function', g, { expr: 'x^2' }));
   g.axis.labelShift.legend = { x: -20, y: 48 };
