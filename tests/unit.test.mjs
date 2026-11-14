@@ -467,3 +467,35 @@ test('ブラウザ内 LuaLaTeX: ログからエラーと行番号を取り出す
     { line: 3, message: "LaTeX Error: File `x.sty' not found." },
   ]);
 });
+
+import { needsAmssymb } from '../web/js/tex.js';
+import { SYMBOL_GROUPS } from '../web/js/math/model.js';
+
+test('高校の表記: 対数は底を明示 (底なしは自然対数), ln も log x と表示', () => {
+  assert.equal(latexToExpr('\\log_{2} x'), 'log2(x)');
+  assert.equal(latexToExpr('\\log_{\\frac{1}{2}} x'), 'logb((1/2), x)');
+  assert.equal(latexToExpr('\\log x'), 'log(x)');
+  const half = analyze('logb(1/2, x)');
+  assert.ok(Math.abs(half.fn({ x: 4 }) + 2) < 1e-12);
+  assert.equal(toTeX(parseExpr('logb(1/2, x)')), '\\log_{\\frac{1}{2}} x');
+  assert.equal(toPgf(parseExpr('logb(3, x)')), '(ln(x)/ln(3))');
+  assert.equal(toTeX(parseExpr('ln(x)')), '\\log x');
+  assert.equal(toTeX(parseExpr('exp(x)')), 'e^{x}');
+});
+
+test('高校の表記: ≦ ≧ ∽ と amssymb', () => {
+  assert.equal(labelToTeX('a ≦ b'), '$a \\leqq  b$');
+  assert.ok(needsAmssymb('$x \\leqq 1$') && needsAmssymb('\\mathbb{R}') && !needsAmssymb('$x \\leq 1$') && !needsAmssymb('% \\leqq だけ'));
+  const doc = createFigureDoc();
+  doc.elements.push(createElement('text', { text: '$x \\geqq 0$' }));
+  assert.match(generateFigure(doc).code, /\\usepackage\{amssymb\}/);
+});
+
+test('記号パレット: 大学以降の書き方は最後のまとまりに分ける', () => {
+  const titles = SYMBOL_GROUPS.map((g) => g.title);
+  const univ = titles.filter((t) => t.startsWith('大学以降'));
+  assert.deepEqual(titles.slice(-univ.length), univ);
+  const hs = SYMBOL_GROUPS.filter((g) => !g.title.startsWith('大学以降')).flatMap((g) => g.items.map((i) => i[0]));
+  for (const t of ['prod', 'exp', 'ln', 'binom', 'forall', 'leq', 'approx']) assert.ok(!hs.some((x) => new RegExp(`\\\\${t}(?![A-Za-z])`).test(x)), t);
+  for (const t of ['\\leqq', '\\geqq', '\\fallingdotseq', '\\log_{#?}#0', 'e^{#0}', '{}_{#?}\\mathrm{C}_{#?}', '\\mathbb{R}']) assert.ok(hs.includes(t), t);
+});

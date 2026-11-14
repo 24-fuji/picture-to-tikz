@@ -1,7 +1,7 @@
 // 図モードの要素 → TikZ コード変換 (DOM 非依存)
 
 import { fmt } from '../util.js';
-import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine, directionToPosition } from '../tex.js';
+import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine, directionToPosition, needsAmssymb } from '../tex.js';
 import {
   resolveFigure,
   figureExtent,
@@ -310,6 +310,7 @@ export function generateFigure(doc, { standalone = true, comments = true, digits
 
   const preamble = [];
   if (needsLua) preamble.push('\\usepackage{luatexja} % 日本語用 (LuaLaTeX でコンパイル)');
+  if (blocks.some((b) => needsAmssymb(b.lines.join('\n')))) preamble.push('\\usepackage{amssymb}');
   if (libraries.length) preamble.push(`\\usetikzlibrary{${libraries.join(', ')}}`);
 
   const build = (full, withComments) => {

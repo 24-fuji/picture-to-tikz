@@ -339,7 +339,8 @@ export class MathEditor {
       h('button', {
         type: 'button',
         class: 'sym',
-        title: `${title}\n${tpl.replace(/#[0?@]/g, '')}`,
+        // 説明だけを出す (TeX の書き方は見せない)
+        title,
         'aria-label': title,
         // mousedown で欄のフォーカスが外れないようにする
         onmousedown: (e) => e.preventDefault(),

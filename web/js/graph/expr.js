@@ -22,10 +22,13 @@ const FUNCS = {
   cosh: { js: Math.cosh, pgf: (a) => `cosh(${a})`, tex: '\\cosh' },
   tanh: { js: Math.tanh, pgf: (a) => `tanh(${a})`, tex: '\\tanh' },
   exp: { js: Math.exp, pgf: (a) => `exp(${a})`, tex: null },
-  ln: { js: Math.log, pgf: (a) => `ln(${a})`, tex: '\\ln' },
+  // 高校 (数学Ⅲ) の表記に合わせ、自然対数は ln でも log x と表示する
+  ln: { js: Math.log, pgf: (a) => `ln(${a})`, tex: '\\log' },
   log: { js: Math.log, pgf: (a) => `ln(${a})`, tex: '\\log' },
   log10: { js: Math.log10, pgf: (a) => `log10(${a})`, tex: '\\log_{10}' },
   log2: { js: Math.log2, pgf: (a) => `log2(${a})`, tex: '\\log_{2}' },
+  // 底つきの対数 logb(底, x). 高校では log_{1/2} x のように底を明示する
+  logb: { args: 2, js: (b, x) => Math.log(x) / Math.log(b), pgf: (b, x) => `(ln(${x})/ln(${b}))`, tex: null },
   sqrt: { js: Math.sqrt, pgf: (a) => `sqrt(${a})`, tex: null },
   abs: { js: Math.abs, pgf: (a) => `abs(${a})`, tex: null },
   floor: { js: Math.floor, pgf: (a) => `floor(${a})`, tex: null },
@@ -173,6 +176,15 @@ export function parseExpr(src, vars = ['x']) {
       const name = ALIASES[t.value] || t.value;
       if (FUNCS[name]) {
         let arg;
+        if (FUNCS[name].args === 2) {
+          // logb(底, x)
+          expect('(', `${t.value} の後に「(」が必要です`);
+          const first = parseSum();
+          expect(',', `${t.value}(底, 真数) の「,」が足りません`);
+          const second = parseSum();
+          expect(')', `${t.value}( の「)」が足りません`);
+          return { type: 'call', name, args: [first, second] };
+        }
         if (peek().type === '(') {
           next();
           arg = parseSum();
@@ -235,8 +247,8 @@ export function compileJS(ast) {
       }
       case 'call': {
         const f = FUNCS[n.name].js;
-        const a = build(n.args[0]);
-        return (env) => f(a(env));
+        const args = n.args.map(build);
+        return args.length === 2 ? (env) => f(args[0](env), args[1](env)) : (env) => f(args[0](env));
       }
       default:
         throw new Error(`unknown node ${n.type}`);
@@ -301,7 +313,7 @@ export function toPgf(ast, rename = {}) {
         return `${a}${n.op === '+' ? ' + ' : n.op === '-' ? ' - ' : '/'}${b}`;
       }
       case 'call':
-        return FUNCS[n.name].pgf(emit(n.args[0]));
+        return FUNCS[n.name].pgf(...n.args.map((a) => emit(a)));
       default:
         return '';
     }
@@ -352,6 +364,7 @@ export function toTeX(ast) {
         if (n.name === 'sqrt') return `\\sqrt{${emit(arg)}}`;
         if (n.name === 'abs') return `\\left|${emit(arg)}\\right|`;
         if (n.name === 'exp') return `e^{${emit(arg)}}`;
+        if (n.name === 'logb') return `\\log_{${emit(arg)}}${callArg(n.args[1])}`;
         if (n.name === 'floor') return `\\lfloor ${emit(arg)} \\rfloor`;
         if (n.name === 'ceil') return `\\lceil ${emit(arg)} \\rceil`;
         if (!f.tex) return `\\operatorname{${n.name}}\\left(${emit(arg)}\\right)`;
@@ -494,11 +507,13 @@ export function latexToExpr(src) {
       if (s[i] === '_') {
         i++;
         const base = group();
+        if (base === 'e') return `log(${argument()})`;
         if (base === '10') return `log10(${argument()})`;
-        if (base === 'e') return `ln(${argument()})`;
-        throw new ExprError(`底が ${base} の対数は使えません (10 か e)`);
+        if (base === '2') return `log2(${argument()})`;
+        return `logb(${base}, ${argument()})`;
       }
-      return `log10(${argument()})`;
+      // 底を書かない log x は自然対数 (高校の数学Ⅲと同じ)
+      return `log(${argument()})`;
     }
     if (LATEX_FUNCS.has(name)) {
       skip();

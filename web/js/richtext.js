@@ -37,6 +37,8 @@ export function mathField(ml, value, className) {
       mounted.add(mf);
       // 色や囲みは amsmath だけではコンパイルできないので、右クリックメニューから外す
       mf.menuItems = mf.menuItems.filter((x) => !['color', 'background-color', 'decoration'].includes(x.id));
+      // 高校の教科書の表記: <= と打ったら ≦ (≤ ではなく)
+      mf.inlineShortcuts = { ...mf.inlineShortcuts, '<=': '\\leqq', '>=': '\\geqq' };
     },
     { once: true },
   );
