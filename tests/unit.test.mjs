@@ -229,7 +229,7 @@ test('pgfplots: 凡例のない系列は forget plot', () => {
   const doc = createGraphDoc();
   doc.series.push(createSeries('function', doc, { expr: 'x^2', legend: 'auto' }), createSeries('function', doc, { expr: 'x', legend: '' }));
   const { code } = generateGraph(doc);
-  assert.match(code, /\\addplot\[blue, thick, domain=-4:4, samples=100\] \{x\^2\};\n\s+\\addlegendentry\{\$y = x\^\{2\}\$\}/);
+  assert.match(code, /\\addplot\[black, thick, domain=-4:4, samples=100\] \{x\^2\};\n\s+\\addlegendentry\{\$y = x\^\{2\}\$\}/);
   assert.match(code, /\{x\};/);
   assert.match(code, /forget plot\] \{x\}/);
 });
@@ -380,4 +380,34 @@ test('数式: 自動保存に残った最初の版の英語のサンプル文は
   localizeMathDoc(doc);
   assert.equal(doc.blocks[0].content, '$(x+1)^2$ を展開すると');
   assert.equal(doc.blocks[1].content, 'My own text');
+});
+
+test('グラフ: 既定は黒. 2 本目からは線種で区別する', () => {
+  const doc = createGraphDoc();
+  for (let i = 0; i < 3; i++) doc.series.push(createSeries('function', doc, { expr: 'x' }));
+  doc.series.push(createSeries('line', doc), createSeries('area', doc));
+  assert.deepEqual(doc.series.map((s) => s.color), ['black', 'black', 'black', 'black', 'black']);
+  assert.deepEqual(doc.series.slice(0, 3).map((s) => s.dash), ['solid', 'dashed', 'dotted']);
+  const { code } = generateGraph(doc);
+  assert.ok(!/blue|red|green|gray/.test(code), code);
+});
+
+import { latexToExpr, exprToLatex } from '../web/js/graph/expr.js';
+
+test('グラフの式: 見たまま入力 (LaTeX) → 式', () => {
+  const cases = [
+    ['x^{2}-2x-1', 'x^2-2x-1'],
+    ['2\\frac{1}{x}', '2(1/x)'],
+    ['\\frac{x+1}{2}x', '((x+1)/2)x'],
+    ['\\sqrt{x}+1', 'sqrt(x)+1'],
+    ['\\sin x+1', 'sin(x)+1'],
+    ['\\sin^{2} x', '(sin(x))^2'],
+    ['\\left|x\\right|', 'abs(x)'],
+    ['2\\pi x', '2 pi x'],
+    ['e^{-x^{2}}', 'e^(-x^2)'],
+  ];
+  for (const [latex, expr] of cases) assert.equal(latexToExpr(latex), expr, latex);
+  assert.throws(() => latexToExpr('\\frac{\\placeholder{}}{2}'), /空欄/);
+  // 保存されている式は、見たままの形にして欄に出す
+  for (const e of ['x^2 - 2x - 1', 'sin(x)', '2/x', 'cos x']) assert.ok(analyze(latexToExpr(exprToLatex(e))).ok, e);
 });

@@ -5,7 +5,7 @@
 // それに依存する図形がすべて追従する. 座標は自由な点だけが内部に持つ.
 
 import { uid, dist, pointInPolygon } from '../util.js';
-import { directionToPosition, resolveTextMode } from '../tex.js';
+import { directionToPosition, resolveTextMode, plainText } from '../tex.js';
 
 export const defaultStyle = () => ({
   stroke: 'black', // null で線なし
@@ -525,7 +525,7 @@ export function typeLabel(el) {
 /** 点の表示名 (ラベルがなければ空) */
 export function pointName(doc, id) {
   const p = doc.elements.find((el) => el.id === id);
-  return p?.type === 'point' ? p.label.trim() : '';
+  return p?.type === 'point' ? plainText(p.label.trim()) : '';
 }
 
 /** 「線分 AB」のように参照している点の名前を並べる */
@@ -543,16 +543,16 @@ export function displayName(el, doc) {
   let detail = '';
   switch (el.type) {
     case 'text':
-      return `${resolveTextMode(el.text, el.mode) === 'text' ? 'テキスト' : '数式'} ${el.text}`;
+      return `${resolveTextMode(el.text, el.mode) === 'text' ? 'テキスト' : '数式'} ${plainText(el.text, el.mode)}`;
     case 'point':
-      detail = el.label;
+      detail = plainText(el.label);
       break;
     case 'segment':
     case 'rect':
-      detail = el.label || join([el.a, el.b]);
+      detail = plainText(el.label) || join([el.a, el.b]);
       break;
     case 'line':
-      detail = el.label || (['through', 'ray', 'bisector'].includes(d.kind) ? join([d.a, d.b]) : '');
+      detail = plainText(el.label) || (['through', 'ray', 'bisector'].includes(d.kind) ? join([d.a, d.b]) : '');
       break;
     case 'polygon':
       detail = join(el.points);
@@ -561,7 +561,7 @@ export function displayName(el, doc) {
       detail = d.kind === 'three' ? join([d.a, d.b, d.c]) : join([d.c]) && `中心 ${join([d.c])}`;
       break;
     case 'angle':
-      detail = el.label || (join([el.a, el.o, el.b]) && `∠${join([el.a, el.o, el.b])}`);
+      detail = plainText(el.label) || (join([el.a, el.o, el.b]) && `∠${join([el.a, el.o, el.b])}`);
       break;
     default:
   }

@@ -5,7 +5,7 @@
 // 画面と TikZ は同じ「描くもの (scene)」から作るので、見えない辺の破線も一致する.
 
 import { uid } from '../util.js';
-import { directionToPosition, resolveTextMode } from '../tex.js';
+import { directionToPosition, resolveTextMode, plainText } from '../tex.js';
 import { defaultStyle } from '../figure/model.js';
 
 export const SOLID_VERSION = 1;
@@ -23,7 +23,7 @@ export function createSolidDoc() {
 /** 要素を作る. props で初期値を上書きできる */
 export function createSolidElement(type, props = {}) {
   const base = { id: uid('s'), type, name: '', visible: true, locked: false, style: defaultStyle() };
-  const faceStyle = { fill: 'blue', fillTint: 20, fillOpacity: 0.6 };
+  const faceStyle = { fill: 'black', fillTint: 20, fillOpacity: 0.7 };
   const defaults = {
     // def.kind: free {x, y, z} | mid {a, b} | on {a, b, t} (線分 ab 上) | vertex {solid, k} (立体の k 番目の頂点)
     point: { def: { kind: 'free', x: 0, y: 0, z: 0 }, label: '', labelMode: 'auto', labelPos: 'auto', size: 2, dot: true },
@@ -727,7 +727,7 @@ export function typeLabel(el) {
 
 const labelOf = (doc, id) => {
   const p = doc.elements.find((x) => x.id === id);
-  return p?.type === 'point' ? p.label.trim() : '';
+  return p?.type === 'point' ? plainText(p.label.trim()) : '';
 };
 
 /** レイヤー一覧や TikZ のコメントに使う表示名 (「立方体 ABCD-EFGH」など) */
@@ -741,12 +741,12 @@ export function displayName(el, doc) {
   let detail = '';
   switch (el.type) {
     case 'text':
-      return `${resolveTextMode(el.text, el.mode) === 'text' ? 'テキスト' : '数式'} ${el.text}`;
+      return `${resolveTextMode(el.text, el.mode) === 'text' ? 'テキスト' : '数式'} ${plainText(el.text, el.mode)}`;
     case 'point':
-      detail = el.label;
+      detail = plainText(el.label);
       break;
     case 'segment':
-      detail = el.label || names([el.a, el.b]);
+      detail = plainText(el.label) || names([el.a, el.b]);
       break;
     case 'polygon':
       detail = names(el.points);
@@ -776,7 +776,7 @@ export function displayName(el, doc) {
       detail = labelOf(doc, el.c) && `中心 ${labelOf(doc, el.c)}`;
       break;
     case 'angle':
-      detail = el.label || (names([el.a, el.o, el.b]) && `∠${names([el.a, el.o, el.b])}`);
+      detail = plainText(el.label) || (names([el.a, el.o, el.b]) && `∠${names([el.a, el.o, el.b])}`);
       break;
     default:
   }

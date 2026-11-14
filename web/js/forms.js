@@ -131,14 +131,14 @@ export function colorField(binder, { get, set, allowNone = false, noneLabel = '�
     const b = h('button', {
       type: 'button',
       class: 'swatch',
-      title: `${c.label} (${c.value})`,
+      title: c.label,
       style: { background: cssColor(c.value) },
       onclick: () => pick(c.value),
     });
     swatches.push({ el: b, value: c.value });
     wrap.append(b);
   }
-  const custom = h('input', { type: 'color', class: 'swatch-custom', title: '任意の色 (\\definecolor で出力)' });
+  const custom = h('input', { type: 'color', class: 'swatch-custom', title: '好きな色を選ぶ' });
   custom.addEventListener('input', () => binder.set((st) => set(st, custom.value.toLowerCase()), 'color-custom'));
   wrap.append(custom);
   binder.add(wrap, () => {

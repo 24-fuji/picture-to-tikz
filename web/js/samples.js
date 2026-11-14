@@ -25,9 +25,9 @@ export const FIGURE_SAMPLES = [
         const A = P(0, 0, { label: 'A' });
         const C = P(4, 0, { label: 'C' });
         const B = P(4, 3, { label: 'B' });
-        add(E('polygon', { points: [A, C, B], edgeLabels: ['b', 'a', 'c'], style: { width: 'thick', fill: 'cyan', fillTint: 15 } }));
+        add(E('polygon', { points: [A, C, B], edgeLabels: ['b', 'a', 'c'], style: { width: 'thick', fill: 'black', fillTint: 10 } }));
         add(E('angle', { a: A, o: C, b: B, kind: 'right', radius: 0.5 }));
-        add(E('angle', { a: C, o: A, b: B, radius: 0.8, label: 'θ', style: { stroke: 'red', fill: 'red', fillTint: 20 } }));
+        add(E('angle', { a: C, o: A, b: B, radius: 0.8, label: 'θ' }));
         add(E('text', { x: 2, y: -1.3, text: 'a^2 + b^2 = c^2', size: 'large' }));
       }),
   },
@@ -41,7 +41,7 @@ export const FIGURE_SAMPLES = [
         const Pt = P(Math.SQRT2, Math.SQRT2, { label: 'P', dot: true });
         const circle = add(E('circle', { def: { kind: 'center', c: O, p: Pt }, style: { width: 'thick' } }));
         add(E('segment', { a: O, b: Pt, label: 'r', style: { dash: 'dashed' } }));
-        const tangent = add(E('line', { def: { kind: 'tangent', circle, p: Pt, idx: 0 }, label: '\\ell', style: { stroke: 'blue', width: 'thick' } }));
+        const tangent = add(E('line', { def: { kind: 'tangent', circle, p: Pt, idx: 0 }, label: '\\ell', style: { width: 'thick' } }));
         // 直角マーク用の、接線上の点 (名前なし)
         const Q = add(E('point', { def: { kind: 'on', obj: tangent, t: -1 }, dot: false }));
         add(E('angle', { a: O, o: Pt, b: Q, kind: 'right', radius: 0.45 }));
@@ -57,11 +57,11 @@ export const FIGURE_SAMPLES = [
         const A = P(3, 1);
         const C = P(4, 3.5);
         const B = P(1, 2.5);
-        add(E('polygon', { points: [O, A, C, B], style: { stroke: null, fill: 'orange', fillTint: 15 } }));
-        add(E('segment', { a: A, b: C, style: { dash: 'dashed', stroke: 'gray' } }));
-        add(E('segment', { a: B, b: C, style: { dash: 'dashed', stroke: 'gray' } }));
-        add(E('segment', { a: O, b: A, label: '\\vec{a}', labelPos: 'below right', style: { ...arrow, stroke: 'blue' } }));
-        add(E('segment', { a: O, b: B, label: '\\vec{b}', labelPos: 'left', style: { ...arrow, stroke: 'red' } }));
+        add(E('polygon', { points: [O, A, C, B], style: { stroke: null, fill: 'black', fillTint: 10 } }));
+        add(E('segment', { a: A, b: C, style: { dash: 'dashed' } }));
+        add(E('segment', { a: B, b: C, style: { dash: 'dashed' } }));
+        add(E('segment', { a: O, b: A, label: '\\vec{a}', labelPos: 'below right', style: arrow }));
+        add(E('segment', { a: O, b: B, label: '\\vec{b}', labelPos: 'left', style: arrow }));
         add(E('segment', { a: O, b: C, label: '\\vec{a}+\\vec{b}', labelPos: 'above left', style: { ...arrow, width: 'very thick' } }));
       }),
   },
@@ -70,16 +70,16 @@ export const FIGURE_SAMPLES = [
     label: '処理の流れ (日本語・矢印)',
     build: () =>
       figure((add, P) => {
-        const box = (x, label, color) => {
-          add(E('rect', { a: P(x, 0), b: P(x + 2.5, 1.2), rounded: 4, style: { width: 'thick', stroke: color, fill: color, fillTint: 15 } }));
+        const box = (x, label) => {
+          add(E('rect', { a: P(x, 0), b: P(x + 2.5, 1.2), rounded: 4, style: { width: 'thick' } }));
           add(E('text', { x: x + 1.25, y: 0.6, text: label }));
         };
         const arrow = (x1, x2) => add(E('segment', { a: P(x1, 0.6), b: P(x2, 0.6), style: { arrow: '->', arrowHead: 'Stealth', width: 'thick' } }));
-        box(0, '入力', 'blue');
+        box(0, '入力');
         arrow(2.5, 3.5);
-        box(3.5, '処理', 'green!60!black');
+        box(3.5, '処理');
         arrow(6, 7);
-        box(7, '出力', 'red');
+        box(7, '出力');
         add(E('segment', { a: P(4.75, 0), b: P(4.75, -1.2), style: { dash: 'dashed', arrow: '->' } }));
         add(E('text', { x: 4.75, y: -1.5, text: 'ログ保存', size: 'small', pos: 'below' }));
       }),
@@ -116,7 +116,7 @@ export const SOLID_SAMPLES = [
         const B = P(2, 2, 0, 'B');
         const [, , , , G] = solid(S('cube', { a: A, b: B, style: { width: 'thick' } }), ['C', 'D', 'E', 'F', 'G', 'H']);
         // 対角線 AG は立方体の中を通るので破線になる
-        add(S('segment', { a: A, b: G, style: { stroke: 'red', width: 'thick' } }));
+        add(S('segment', { a: A, b: G, style: { width: 'very thick' } }));
       }),
   },
   {
@@ -127,7 +127,7 @@ export const SOLID_SAMPLES = [
         const A = P(2, 0, 0, 'A');
         const B = P(2, 2, 0, 'B');
         const [, D, E] = solid(S('cube', { a: A, b: B }), ['C', 'D', 'E', 'F', 'G', 'H']);
-        add(S('polygon', { points: [B, D, E], style: { stroke: 'blue', fill: 'blue', fillTint: 30, fillOpacity: 0.5 } }));
+        add(S('polygon', { points: [B, D, E], style: { width: 'thick' } }));
       }),
   },
   {
@@ -179,10 +179,10 @@ export const GRAPH_SAMPLES = [
       const doc = createGraphDoc();
       Object.assign(doc.axis, { xmin: -2, xmax: 4, ymin: -3, ymax: 5, legend: 'south east' });
       doc.series.push(
-        createSeries('area', doc, { expr: 'x^2 - 2x - 1', from: 0, to: 2, color: 'blue', opacity: 0.2 }),
-        createSeries('function', doc, { expr: 'x^2 - 2x - 1', color: 'blue' }),
+        createSeries('area', doc, { expr: 'x^2 - 2x - 1', from: 0, to: 2 }),
+        createSeries('function', doc, { expr: 'x^2 - 2x - 1' }),
         createSeries('line', doc, { orient: 'v', value: 1, label: 'x = 1' }),
-        createSeries('point', doc, { x: 1, y: -2, label: '(1, -2)', labelPos: 'below right', drop: false, color: 'red' }),
+        createSeries('point', doc, { x: 1, y: -2, label: '(1, -2)', labelPos: 'below right', drop: false }),
       );
       return doc;
     },
@@ -194,8 +194,8 @@ export const GRAPH_SAMPLES = [
       const doc = createGraphDoc();
       Object.assign(doc.axis, { xmin: -7, xmax: 7, ymin: -1.8, ymax: 1.8, width: 12, height: 5, ytick: '1', legend: 'outer north east' });
       doc.series.push(
-        createSeries('function', doc, { expr: 'sin(x)', legend: 'auto', color: 'blue' }),
-        createSeries('function', doc, { expr: 'cos(x)', legend: 'auto', color: 'red', dash: 'dashed' }),
+        createSeries('function', doc, { expr: 'sin(x)', legend: 'auto' }),
+        createSeries('function', doc, { expr: 'cos(x)', legend: 'auto', dash: 'dashed' }),
       );
       return doc;
     },
@@ -207,7 +207,7 @@ export const GRAPH_SAMPLES = [
       const doc = createGraphDoc();
       Object.assign(doc.axis, { xmin: -5, xmax: 5, ymin: -5, ymax: 5, equal: true, legend: 'north east' });
       doc.series.push(
-        createSeries('function', doc, { expr: '2/x', restrict: true, samples: 201, legend: 'auto', color: 'blue' }),
+        createSeries('function', doc, { expr: '2/x', restrict: true, samples: 201, legend: 'auto' }),
         createSeries('point', doc, { x: 1, y: 2, label: 'P', drop: true }),
       );
       return doc;
@@ -225,9 +225,9 @@ export const GRAPH_SAMPLES = [
       doc.series.push(
         createSeries('data', doc, {
           points: [P(0.5, 2.1), P(1, 4.8), P(2, 10.3), P(3, 14.6), P(4, 20.4), P(5, 24.8)],
-          mode: 'markers', mark: 'o', color: 'black', legend: '測定値',
+          mode: 'markers', mark: 'o', legend: '測定値',
         }),
-        createSeries('function', doc, { expr: '4.98x', from: 0, to: 6, legend: '近似直線 $d = 4.98t$', color: 'red', width: 'semithick' }),
+        createSeries('function', doc, { expr: '4.98x', from: 0, to: 6, legend: '近似直線 $d = 4.98t$', width: 'semithick', dash: 'solid' }),
       );
       return doc;
     },

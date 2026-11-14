@@ -104,13 +104,13 @@ export class ColorRegistry {
 /* ---------------- 線 ---------------- */
 
 export const LINE_WIDTHS = [
-  { value: 'ultra thin', pt: 0.1, label: '極細 (ultra thin)' },
-  { value: 'very thin', pt: 0.2, label: 'とても細い (very thin)' },
-  { value: 'thin', pt: 0.4, label: '標準 (thin)' },
-  { value: 'semithick', pt: 0.6, label: 'やや太い (semithick)' },
-  { value: 'thick', pt: 0.8, label: '太い (thick)' },
-  { value: 'very thick', pt: 1.2, label: 'とても太い (very thick)' },
-  { value: 'ultra thick', pt: 1.6, label: '極太 (ultra thick)' },
+  { value: 'ultra thin', pt: 0.1, label: '極細' },
+  { value: 'very thin', pt: 0.2, label: 'とても細い' },
+  { value: 'thin', pt: 0.4, label: '標準' },
+  { value: 'semithick', pt: 0.6, label: 'やや太い' },
+  { value: 'thick', pt: 0.8, label: '太い' },
+  { value: 'very thick', pt: 1.2, label: 'とても太い' },
+  { value: 'ultra thick', pt: 1.6, label: '極太' },
 ];
 
 export const lineWidthPt = (value) => (LINE_WIDTHS.find((w) => w.value === value) || LINE_WIDTHS[2]).pt;
@@ -135,7 +135,7 @@ export const ARROWS = [
 ];
 
 export const ARROW_HEADS = [
-  { value: 'to', label: '標準 (to)' },
+  { value: 'to', label: '標準' },
   { value: 'Stealth', label: 'Stealth' },
   { value: 'Latex', label: 'Latex' },
 ];
@@ -152,17 +152,20 @@ export function arrowOption(arrow, head) {
 /* ---------------- 文字 ---------------- */
 
 export const FONT_SIZES = [
-  { value: 'tiny', pt: 5 },
-  { value: 'scriptsize', pt: 7 },
-  { value: 'footnotesize', pt: 8 },
-  { value: 'small', pt: 9 },
-  { value: 'normalsize', pt: 10 },
-  { value: 'large', pt: 12 },
-  { value: 'Large', pt: 14.4 },
-  { value: 'LARGE', pt: 17.28 },
-  { value: 'huge', pt: 20.74 },
-  { value: 'Huge', pt: 24.88 },
+  { value: 'tiny', pt: 5, label: '極小' },
+  { value: 'scriptsize', pt: 7, label: 'かなり小さい' },
+  { value: 'footnotesize', pt: 8, label: '小さい' },
+  { value: 'small', pt: 9, label: 'やや小さい' },
+  { value: 'normalsize', pt: 10, label: '標準' },
+  { value: 'large', pt: 12, label: 'やや大きい' },
+  { value: 'Large', pt: 14.4, label: '大きい' },
+  { value: 'LARGE', pt: 17.28, label: 'かなり大きい' },
+  { value: 'huge', pt: 20.74, label: 'とても大きい' },
+  { value: 'Huge', pt: 24.88, label: '最大' },
 ];
+
+/** 文字サイズの選択肢 (画面には日本語の名前と大きさを出す) */
+export const FONT_SIZE_OPTIONS = FONT_SIZES.map((f) => ({ value: f.value, label: `${f.label} (${Math.round(f.pt)}pt)` }));
 
 export const fontSizePt = (value) => (FONT_SIZES.find((f) => f.value === value) || FONT_SIZES[4]).pt;
 
@@ -399,4 +402,32 @@ export function texToRuns(tex) {
     }
   }
   return runs;
+}
+
+const SUPERSCRIPTS = { ...Object.fromEntries([...'0123456789'].map((c, i) => [c, '⁰¹²³⁴⁵⁶⁷⁸⁹'[i]])), '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', ...Object.fromEntries([...'abcdefghijklmnoprstuvwxyz'].map((c, i) => [c, [...'ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ'][i]])) };
+const SUBSCRIPTS = { ...Object.fromEntries([...'0123456789'].map((c, i) => [c, '₀₁₂₃₄₅₆₇₈₉'[i]])), '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎' };
+
+/**
+ * ラベルを、画面の一覧などに出す読みやすい文字にする (TeX の書き方を見せない).
+ * 例: "$\frac12$" → "1/2", "a^2 + b^2" → "a² + b²", "$\theta$" → "θ"
+ */
+export function plainText(text, mode = 'auto') {
+  const tex = labelToTeX(String(text ?? ''), mode);
+  // 上付き同士・下付き同士が続くときは 1 つにまとめる
+  const runs = [];
+  for (const r of texToRuns(tex)) {
+    const last = runs[runs.length - 1];
+    if (last && r.shift && Math.sign(last.shift) === Math.sign(r.shift)) last.text += r.text;
+    else runs.push({ ...r });
+  }
+  return runs
+    .map((r) => {
+      if (!r.shift) return r.text;
+      const table = r.shift > 0 ? SUPERSCRIPTS : SUBSCRIPTS;
+      return [...r.text].every((c) => table[c]) ? [...r.text].map((c) => table[c]).join('') : `${r.shift > 0 ? '^' : '_'}(${r.text})`;
+    })
+    .join('')
+    .replace(/ /g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

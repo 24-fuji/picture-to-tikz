@@ -1,8 +1,8 @@
 // グラフモード → pgfplots コード変換 (DOM 非依存)
 
 import { fmt } from '../util.js';
-import { ColorRegistry, labelToTeX, needsUnicodeEngine } from '../tex.js';
-import { parseExpr, toPgf, toTeX } from './expr.js';
+import { ColorRegistry, labelToTeX, needsUnicodeEngine, plainText } from '../tex.js';
+import { parseExpr, toPgf, toTeX, exprToLatex } from './expr.js';
 import { SERIES_TYPES, restrictRange } from './model.js';
 
 const opts = (list) => (list.length ? `[${list.join(', ')}]` : '');
@@ -27,6 +27,22 @@ export function legendText(s) {
     }
   }
   return labelToTeX(text, 'auto');
+}
+
+/** 一覧に出す読みやすい形 (TeX や計算用の書き方を見せない) */
+export function seriesDisplay(s) {
+  const math = (src, vars) => plainText(`$${exprToLatex(src, vars)}$`);
+  switch (s.type) {
+    case 'function':
+    case 'area':
+      return `y = ${math(s.expr, ['x'])}`;
+    case 'parametric':
+      return `(${math(s.xexpr, ['t'])}, ${math(s.yexpr, ['t'])})`;
+    case 'point':
+      return `(${fmt(s.x)}, ${fmt(s.y)})${s.label ? ` ${plainText(s.label)}` : ''}`;
+    default:
+      return seriesSummary(s);
+  }
 }
 
 export function seriesSummary(s) {
