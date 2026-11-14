@@ -191,10 +191,9 @@ export class GraphEditor {
     const cross = axisCrossing(ax);
     const xAxisY = middle ? Y(cross.y) : 0;
     const yAxisX = middle ? X(cross.x) : 0;
-    // 目盛りの線は描かない (出力も major tick length=0pt). 数字は「目盛りの数字を書く」のときだけ
-    const numbers = ax.tickLabels !== false;
-    const xt = numbers ? ticks(ax.xmin, ax.xmax, tickStep(ax, 'x')) : [];
-    const yt = numbers ? ticks(ax.ymin, ax.ymax, tickStep(ax, 'y')) : [];
+    // 目盛りの線は描かない (出力も major tick length=0pt). 数字は書く
+    const xt = ticks(ax.xmin, ax.xmax, tickStep(ax, 'x'));
+    const yt = ticks(ax.ymin, ax.ymax, tickStep(ax, 'y'));
     // 交点の数字は書かない (hide obscured ticks)
     const xs = middle ? xt.filter((v) => Math.abs(v - cross.x) > 1e-9 * L.xr) : xt;
     const ys = middle ? yt.filter((v) => Math.abs(v - cross.y) > 1e-9 * L.yr) : yt;

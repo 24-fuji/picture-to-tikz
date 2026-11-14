@@ -613,9 +613,8 @@ test('ラベルを動かした量は xshift / yshift で出力する (回した�
   assert.ok(gc.includes('ylabel style={xshift=-4pt, yshift=-10pt}'), gc);
   assert.ok(gc.includes('title style={yshift=3pt}'), gc);
   assert.ok(gc.includes('node[above right, xshift=2pt, yshift=2pt] {$P$}'), gc);
-  // 目盛りの線は描かない. 数字を書かないときは ticks=none
-  assert.ok(gc.includes('major tick length=0pt') && !gc.includes('ticks=none'));
-  assert.ok(generateGraph({ ...g, axis: { ...g.axis, tickLabels: false } }).code.includes('ticks=none'));
+  // 目盛りの線は描かない (数字は書く)
+  assert.ok(gc.includes('major tick length=0pt') && gc.includes('xtick distance='));
   // 凡例 (式) は枠ごと動かす
   g.series.push(createSeries('function', g, { expr: 'x^2' }));
   g.axis.labelShift.legend = { x: -20, y: 48 };
