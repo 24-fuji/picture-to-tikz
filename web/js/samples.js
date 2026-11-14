@@ -224,7 +224,7 @@ export const GRAPH_SAMPLES = [
       });
       doc.series.push(
         createSeries('data', doc, {
-          points: [P(0.5, 2.1), P(1, 4.8), P(2, 10.3), P(3, 14.6), P(4, 20.4), P(5, 24.8)],
+          points: [[0.5, 2.1], [1, 4.8], [2, 10.3], [3, 14.6], [4, 20.4], [5, 24.8]].map(([x, y]) => ({ x, y })),
           mode: 'markers', mark: 'o', legend: '測定値',
         }),
         createSeries('function', doc, { expr: '4.98x', from: 0, to: 6, legend: '近似直線 $d = 4.98t$', width: 'semithick', dash: 'solid' }),

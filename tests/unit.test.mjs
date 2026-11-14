@@ -449,3 +449,21 @@ test('白黒にする前に保存した図・立体・グラフは、読み込�
   monochromeSolid(sol);
   assert.deepEqual([sol.elements[0].style.stroke, sol.elements[0].style.fill], ['black', 'black']);
 });
+
+import { FIGURE_SAMPLES as FS, GRAPH_SAMPLES as GS, SOLID_SAMPLES as SS } from '../web/js/samples.js';
+
+test('サンプルはすべて組み立てられ、コードを出力できる', () => {
+  for (const s of FS) assert.ok(generateFigure(s.build()).code.includes('tikzpicture'), s.id);
+  for (const s of GS) assert.ok(generateGraph(s.build()).code.includes('axis'), s.id);
+  for (const s of SS) assert.ok(generateSolid(s.build()).code.includes('tikzpicture'), s.id);
+});
+
+import { parseErrors } from '../web/js/browser-lualatex.js';
+
+test('ブラウザ内 LuaLaTeX: ログからエラーと行番号を取り出す', () => {
+  const log = ['(./main.tex', '! Undefined control sequence.', 'l.12 \\foo', '', '! LaTeX Error: File `x.sty\' not found.', '', 'l.3 \\usepackage{x}', '! Emergency stop.', '!  ==> Fatal error occurred, no output PDF file produced!'].join('\n');
+  assert.deepEqual(parseErrors(log), [
+    { line: 12, message: 'Undefined control sequence.' },
+    { line: 3, message: "LaTeX Error: File `x.sty' not found." },
+  ]);
+});

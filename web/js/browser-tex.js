@@ -1,5 +1,5 @@
 // ブラウザ内での TeX コンパイル (同梱の TikZJax = WebAssembly 版 TeX を使う)
-// サーバや TeX のインストールなしでプレビューできる. 日本語 (luatexja) は非対応.
+// サーバや TeX のインストールなしでプレビューできる. 日本語 (luatexja) は非対応 (日本語はブラウザ内 LuaLaTeX を使う).
 
 const BASE = new URL('../vendor/tikzjax/', import.meta.url);
 const TIMEOUT_MS = 120000;
@@ -90,8 +90,8 @@ async function run(source) {
     return {
       ok: false,
       error: 'unsupported',
-      message: 'ブラウザ内の TeX は日本語 (luatexja) に対応していません',
-      hint: '日本語の文字を英数字に置き換えるか、TeX をインストールしてローカルサーバ (python3 server.py) で動かすとプレビューできます。コードはそのまま LuaLaTeX で使えます。',
+      message: '軽量のブラウザ内 TeX は日本語に対応していません',
+      hint: 'プレビューの「エンジン」を「自動」か「ブラウザ内 LuaLaTeX (日本語対応)」にすると、日本語を含む図もプレビューできます。',
     };
   }
   if (!window.isSecureContext || !window.crypto?.subtle) {

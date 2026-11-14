@@ -1,0 +1,9 @@
+tex/generic/pgf/
+tex/generic/pgfplots/
+tex/generic/xkeyval/
+tex/latex/pgf/
+tex/latex/pgfplots/
+tex/latex/standalone/
+tex/latex/varwidth/
+tex/latex/xcolor/
+tex/latex/xkeyval/
