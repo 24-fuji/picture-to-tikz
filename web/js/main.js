@@ -3,19 +3,19 @@
 import { h, debounce, download, toast } from './util.js';
 import { ICONS } from './icons.js';
 import { Store } from './store.js';
-import { createFigureDoc, migrateFigure } from './figure/model.js';
+import { createFigureDoc, migrateFigure, monochromeFigure } from './figure/model.js';
 import { FigureEditor, TOOLS, TOOL_GROUPS } from './figure/editor.js';
 import { FigureInspector, categoryChip } from './figure/inspector.js';
 import { LayersPanel } from './figure/layers.js';
 import { generateFigure } from './figure/tikz.js';
-import { createGraphDoc, SERIES_TYPES } from './graph/model.js';
+import { createGraphDoc, monochromeGraph, SERIES_TYPES } from './graph/model.js';
 import { GraphEditor } from './graph/editor.js';
 import { GraphInspector } from './graph/inspector.js';
 import { generateGraph } from './graph/pgfplots.js';
 import { createMathDoc, localizeMathDoc, BLOCK_KINDS } from './math/model.js';
 import { MathEditor } from './math/editor.js';
 import { generateMath } from './math/latex.js';
-import { createSolidDoc, displayName as solidName, category as solidCategory } from './solid/model.js';
+import { createSolidDoc, monochromeSolid, displayName as solidName, category as solidCategory } from './solid/model.js';
 import { SolidEditor, SOLID_TOOLS, SOLID_TOOL_GROUPS } from './solid/editor.js';
 import { SolidInspector } from './solid/inspector.js';
 import { generateSolid } from './solid/tikz.js';
@@ -51,9 +51,9 @@ function initialState() {
   const saved = loadJSON(DOC_KEY);
   if (saved?.figure?.elements && saved?.graph?.series) {
     return {
-      figure: migrateFigure(saved.figure),
-      solid: validSolid(saved.solid) ? saved.solid : SOLID_SAMPLES[0].build(),
-      graph: saved.graph,
+      figure: monochromeFigure(migrateFigure(saved.figure)),
+      solid: validSolid(saved.solid) ? monochromeSolid(saved.solid) : SOLID_SAMPLES[0].build(),
+      graph: monochromeGraph(saved.graph),
       math: validMath(saved.math) ? localizeMathDoc(saved.math) : createMathDoc(),
     };
   }
@@ -385,7 +385,7 @@ function openFile(file) {
     try {
       const data = JSON.parse(reader.result);
       if (data.app !== 'picture-to-tikz' || !data.figure?.elements || !data.graph?.series) throw new Error('形式が違います');
-      store.replace({ figure: migrateFigure(data.figure), solid: validSolid(data.solid) ? data.solid : createSolidDoc(), graph: data.graph, math: validMath(data.math) ? localizeMathDoc(data.math) : createMathDoc() });
+      store.replace({ figure: monochromeFigure(migrateFigure(data.figure)), solid: validSolid(data.solid) ? monochromeSolid(data.solid) : createSolidDoc(), graph: monochromeGraph(data.graph), math: validMath(data.math) ? localizeMathDoc(data.math) : createMathDoc() });
       figure.setSelection([]);
       solid.setSelection([]);
       graph.select(null);
@@ -492,7 +492,8 @@ function setupResizer() {
 
 const PANEL_NAMES = { figure: 'プロパティ', solid: 'プロパティ', graph: 'グラフの設定', math: '数式の記号' };
 
-const panelOpen = () => ui.panels[ui.mode] !== false;
+// 既定は畳んでおき、開いたモードだけ覚える
+const panelOpen = () => ui.panels[ui.mode] === true;
 
 /** パネルの開閉を画面に反映する (開閉はモードごとに覚える) */
 function renderPanel() {

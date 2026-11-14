@@ -111,6 +111,8 @@ export class FigureInspector {
   focus(kind) {
     const input = this.focusTargets[kind] || this.focusTargets.label || this.focusTargets.text;
     if (input) {
+      const box = input.closest('details');
+      if (box) box.open = true;
       input.focus();
       input.select?.();
     }

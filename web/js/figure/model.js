@@ -5,7 +5,7 @@
 // それに依存する図形がすべて追従する. 座標は自由な点だけが内部に持つ.
 
 import { uid, dist, pointInPolygon } from '../util.js';
-import { directionToPosition, resolveTextMode, plainText } from '../tex.js';
+import { directionToPosition, resolveTextMode, plainText, toMonochromeStyle } from '../tex.js';
 
 export const defaultStyle = () => ({
   stroke: 'black', // null で線なし
@@ -24,9 +24,18 @@ export const FIGURE_VERSION = 2;
 export function createFigureDoc() {
   return {
     version: FIGURE_VERSION,
+    monochrome: true,
     settings: { scale: 1, autoLabel: true },
     elements: [],
   };
+}
+
+/** 白黒にする前に作った図 (monochrome の印がないもの) を、1 回だけ白黒にする */
+export function monochromeFigure(doc) {
+  if (doc.monochrome) return doc;
+  for (const el of doc.elements) el.style = toMonochromeStyle(el.style);
+  doc.monochrome = true;
+  return doc;
 }
 
 /** 要素を作る. props で初期値を上書きできる */

@@ -2,6 +2,7 @@
 
 import { uid } from '../util.js';
 import { analyze } from './expr.js';
+import { isMonochrome } from '../tex.js';
 
 export const SERIES_TYPES = {
   function: { label: '関数 y = f(x)', short: '関数', icon: 'func' },
@@ -44,7 +45,26 @@ export function createGraphDoc() {
       origin: true,
     },
     series: [],
+    monochrome: true,
   };
+}
+
+/**
+ * 白黒にする前に作ったグラフを、1 回だけ白黒にする.
+ * 色で区別していた線は黒にし、実線どうしが重なる場合は線種で区別する.
+ */
+export function monochromeGraph(doc) {
+  if (doc.monochrome) return doc;
+  const used = new Set();
+  for (const s of doc.series) {
+    const colored = !isMonochrome(s.color);
+    if (colored) s.color = 'black';
+    if (!['function', 'parametric', 'data'].includes(s.type)) continue;
+    if (colored && used.has(s.dash)) s.dash = SERIES_DASHES.find((d) => !used.has(d)) ?? s.dash;
+    used.add(s.dash);
+  }
+  doc.monochrome = true;
+  return doc;
 }
 
 export function createSeries(type, doc, props = {}) {

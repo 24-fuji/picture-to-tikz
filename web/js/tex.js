@@ -431,3 +431,20 @@ export function plainText(text, mode = 'auto') {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** 白黒 (黒・灰・白) の色か */
+export const isMonochrome = (color) => !color || ['black', 'darkgray', 'gray', 'lightgray', 'white'].includes(color);
+
+/**
+ * 線と塗りの色を白黒にする (白黒にする前に作った図を読み込むとき用).
+ * 色付きの線は黒に、色付きの塗りは薄い灰色 (黒の 30% 以下) にする.
+ */
+export function toMonochromeStyle(style) {
+  const out = { ...style };
+  if (!isMonochrome(out.stroke)) out.stroke = 'black';
+  if (!isMonochrome(out.fill)) {
+    out.fill = 'black';
+    out.fillTint = Math.min(out.fillTint ?? 30, 30);
+  }
+  return out;
+}

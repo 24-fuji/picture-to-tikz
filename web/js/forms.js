@@ -50,8 +50,31 @@ export function row(label, control, { hint, wide } = {}) {
   );
 }
 
+const SECTION_KEY = 'picture-to-tikz:sections';
+const openSections = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(SECTION_KEY) || '{}');
+  } catch {
+    return {};
+  }
+})();
+
+/**
+ * 設定のまとまり. 見出しがあれば押して開閉でき、既定は閉じている.
+ * 開いたまとまりは (見出しごとに) 覚えておき、次も開いた状態で出す.
+ */
 export function section(title, ...children) {
-  return h('section', { class: 'panel-section' }, title ? h('h3', null, title) : null, ...children);
+  if (!title) return h('section', { class: 'panel-section' }, ...children);
+  const box = h('details', { class: 'panel-section', open: !!openSections[title] }, h('summary', null, title), ...children);
+  box.addEventListener('toggle', () => {
+    openSections[title] = box.open;
+    try {
+      localStorage.setItem(SECTION_KEY, JSON.stringify(openSections));
+    } catch {
+      // 保存できなくても開閉はできる
+    }
+  });
+  return box;
 }
 
 export function numberField(binder, { get, set, step = 0.1, min, max, width }) {

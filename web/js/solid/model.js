@@ -5,7 +5,7 @@
 // 画面と TikZ は同じ「描くもの (scene)」から作るので、見えない辺の破線も一致する.
 
 import { uid } from '../util.js';
-import { directionToPosition, resolveTextMode, plainText } from '../tex.js';
+import { directionToPosition, resolveTextMode, plainText, toMonochromeStyle } from '../tex.js';
 import { defaultStyle } from '../figure/model.js';
 
 export const SOLID_VERSION = 1;
@@ -13,11 +13,20 @@ export const SOLID_VERSION = 1;
 export function createSolidDoc() {
   return {
     version: SOLID_VERSION,
+    monochrome: true,
     // projection: ortho (正射影, 回転できる) | oblique (斜投影, 教科書の見取図)
     // hidden: 見えない線を dashed (破線) | none (描かない) | solid (実線)
     settings: { projection: 'ortho', azimuth: 25, elevation: 20, hidden: 'dashed', showFloor: true, autoLabel: true },
     elements: [],
   };
+}
+
+/** 白黒にする前に作った立体の図を、1 回だけ白黒にする */
+export function monochromeSolid(doc) {
+  if (doc.monochrome) return doc;
+  for (const el of doc.elements) el.style = toMonochromeStyle(el.style);
+  doc.monochrome = true;
+  return doc;
 }
 
 /** 要素を作る. props で初期値を上書きできる */

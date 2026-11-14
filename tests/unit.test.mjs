@@ -411,3 +411,41 @@ test('グラフの式: 見たまま入力 (LaTeX) → 式', () => {
   // 保存されている式は、見たままの形にして欄に出す
   for (const e of ['x^2 - 2x - 1', 'sin(x)', '2/x', 'cos x']) assert.ok(analyze(latexToExpr(exprToLatex(e))).ok, e);
 });
+
+import { monochromeFigure } from '../web/js/figure/model.js';
+import { monochromeGraph } from '../web/js/graph/model.js';
+import { monochromeSolid } from '../web/js/solid/model.js';
+
+test('白黒にする前に保存した図・立体・グラフは、読み込むときに 1 回だけ白黒にする', () => {
+  // 平面図形: 色付きの線は黒、色付きの塗りは薄い灰色
+  const fig = { version: 2, settings: {}, elements: [
+    createElement('polygon', { points: [], style: { stroke: 'red', fill: 'cyan', fillTint: 15 } }),
+    createElement('segment', { style: { stroke: 'gray', dash: 'dashed' } }),
+  ] };
+  monochromeFigure(fig);
+  assert.deepEqual([fig.elements[0].style.stroke, fig.elements[0].style.fill, fig.elements[0].style.fillTint], ['black', 'black', 15]);
+  assert.equal(fig.elements[1].style.stroke, 'gray');
+  assert.equal(fig.monochrome, true);
+  // 白黒にした後で自分で選んだ色はそのまま
+  fig.elements[0].style.stroke = 'blue';
+  monochromeFigure(fig);
+  assert.equal(fig.elements[0].style.stroke, 'blue');
+  assert.equal(createFigureDoc().monochrome, true);
+
+  // グラフ: 色で区別していた線は、黒の線種で区別する
+  const g = { ...createGraphDoc(), monochrome: undefined };
+  g.series = [
+    { ...createSeries('function', null), color: 'blue', dash: 'solid' },
+    { ...createSeries('function', null), color: 'red', dash: 'solid' },
+    { ...createSeries('function', null), color: 'green!60!black', dash: 'dashed' },
+    { ...createSeries('area', null), color: 'blue' },
+  ];
+  monochromeGraph(g);
+  assert.deepEqual(g.series.map((s) => s.color), ['black', 'black', 'black', 'black']);
+  assert.deepEqual(g.series.slice(0, 3).map((s) => s.dash), ['solid', 'dashed', 'dotted']);
+
+  // 立体図形
+  const sol = { version: 1, settings: createSolidDoc().settings, elements: [createSolidElement('polygon', { style: { stroke: 'blue', fill: 'blue', fillTint: 30, fillOpacity: 0.5 } })] };
+  monochromeSolid(sol);
+  assert.deepEqual([sol.elements[0].style.stroke, sol.elements[0].style.fill], ['black', 'black']);
+});
