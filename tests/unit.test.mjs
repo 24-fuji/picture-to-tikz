@@ -234,6 +234,12 @@ test('pgfplots: 凡例のない系列は forget plot', () => {
   assert.match(code, /forget plot\] \{x\}/);
 });
 
+test('pgfplots: グリッドは出力しない (以前の保存データでも)', () => {
+  const doc = createGraphDoc();
+  doc.axis.grid = 'major';
+  assert.ok(!generateGraph(doc).code.includes('grid'));
+});
+
 test('目盛り間隔は pgfplots と同じ規則', () => {
   const ax = createGraphDoc().axis; // 8cm × 7cm, x: -4..4, y: -3..5
   assert.equal(tickStep(ax, 'x'), 2);

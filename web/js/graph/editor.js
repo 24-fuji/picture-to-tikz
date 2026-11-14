@@ -135,22 +135,6 @@ export class GraphEditor {
     const xt = ticks(ax.xmin, ax.xmax, xs);
     const yt = ticks(ax.ymin, ax.ymax, ys);
 
-    // グリッド
-    const grid = s('g', { class: 'plot-grid' });
-    if (ax.grid === 'both') {
-      const minor = [];
-      ticks(ax.xmin, ax.xmax, xs / 2).forEach((x) => minor.push(`M${this.sx(x)},${L.top} V${L.top + L.ph}`));
-      ticks(ax.ymin, ax.ymax, ys / 2).forEach((y) => minor.push(`M${L.left},${this.sy(y)} H${L.left + L.pw}`));
-      grid.append(s('path', { d: minor.join(' '), class: 'plot-grid-minor' }));
-    }
-    if (ax.grid === 'major' || ax.grid === 'both') {
-      const major = [];
-      xt.forEach((x) => major.push(`M${this.sx(x)},${L.top} V${L.top + L.ph}`));
-      yt.forEach((y) => major.push(`M${L.left},${this.sy(y)} H${L.left + L.pw}`));
-      grid.append(s('path', { d: major.join(' '), class: 'plot-grid-major' }));
-    }
-    svg.append(grid);
-
     // 系列 (描画領域で切り抜く)
     const plots = s('g', { 'clip-path': `url(#${clipId})` });
     const overlays = s('g');

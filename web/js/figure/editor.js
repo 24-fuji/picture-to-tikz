@@ -104,10 +104,10 @@ export class FigureEditor {
     this.geo = new Map();
 
     this.svg = s('svg', { class: 'canvas', tabindex: 0 });
-    this.gGrid = s('g', { class: 'grid' });
+    this.gPaper = s('g', { class: 'paper-layer' });
     this.gContent = s('g', { class: 'content' });
     this.gOverlay = s('g', { class: 'overlay' });
-    this.svg.append(this.gGrid, this.gContent, this.gOverlay);
+    this.svg.append(this.gPaper, this.gContent, this.gOverlay);
     container.append(this.svg);
 
     this.width = 0;
@@ -209,33 +209,9 @@ export class FigureEditor {
     this.status();
   }
 
-  renderGrid() {
-    const g = this.gGrid;
-    g.replaceChildren();
-    const { ppu } = this.view;
-    const tl = this.view.toWorld({ x: 0, y: 0 });
-    const br = this.view.toWorld({ x: this.width, y: this.height });
-    g.append(s('rect', { x: 0, y: 0, width: this.width, height: this.height, class: 'paper' }));
-    if (this.settings.showGrid) {
-      let step = Number(this.settings.gridSize) || 0.5;
-      while (step * ppu < 8) step *= 2;
-      const minor = [];
-      const major = [];
-      for (let x = Math.ceil(tl.x / step) * step; x <= br.x; x += step) {
-        const sx = this.view.toScreen({ x, y: 0 }).x;
-        (Math.abs(x - Math.round(x)) < 1e-6 ? major : minor).push(`M${sx},0 V${this.height}`);
-      }
-      for (let y = Math.ceil(br.y / step) * step; y <= tl.y; y += step) {
-        const sy = this.view.toScreen({ x: 0, y }).y;
-        (Math.abs(y - Math.round(y)) < 1e-6 ? major : minor).push(`M0,${sy} H${this.width}`);
-      }
-      g.append(s('path', { d: minor.join(' '), class: 'grid-minor' }));
-      g.append(s('path', { d: major.join(' '), class: 'grid-major' }));
-    }
-    if (this.settings.showAxes) {
-      const o = this.view.toScreen({ x: 0, y: 0 });
-      g.append(s('path', { d: `M0,${o.y} H${this.width} M${o.x},0 V${this.height}`, class: 'grid-axis' }));
-    }
+  /** 図を描く平面 (グリッドや座標軸は描かない) */
+  renderPaper() {
+    this.gPaper.replaceChildren(s('rect', { x: 0, y: 0, width: this.width, height: this.height, class: 'paper' }));
   }
 
   render() {
@@ -249,7 +225,7 @@ export class FigureEditor {
   renderNow() {
     this.geo = resolveFigure(this.doc);
     const fig = { doc: this.doc, geo: this.geo, extent: figureExtent(this.doc, this.geo) };
-    this.renderGrid();
+    this.renderPaper();
     this.gContent.replaceChildren();
     this.labelBoxes.clear();
     for (const el of this.doc.elements) {
@@ -408,12 +384,6 @@ export class FigureEditor {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  gridSnap(world, e) {
-    if (!this.settings.snap || e?.altKey) return { ...world };
-    const g = Number(this.settings.gridSize) || 0.5;
-    return { x: Math.round(world.x / g) * g, y: Math.round(world.y / g) * g };
-  }
-
   /** その位置にある既存の点 (近いもの) */
   pointAt(world, exclude = new Set()) {
     const tol = SNAP_PX / this.view.ppu;
@@ -477,17 +447,13 @@ export class FigureEditor {
       }
       if (on) return on;
     }
-    const p = this.gridSnap(world, e);
-    return { def: { kind: 'free', x: p.x, y: p.y }, x: p.x, y: p.y, mark: this.settings.snap && !e?.altKey ? 'grid' : 'free' };
+    return { def: { kind: 'free', x: world.x, y: world.y }, x: world.x, y: world.y, mark: 'free' };
   }
 
   /** クリック位置を、操作中のツールの次の入力として解釈する (受け付けないなら null) */
   readInput(world, e) {
     const kinds = this.stepKinds(this.draft?.inputs.length || 0);
-    if (kinds.includes('pos')) {
-      const p = this.gridSnap(world, e);
-      return { kind: 'pos', x: p.x, y: p.y };
-    }
+    if (kinds.includes('pos')) return { kind: 'pos', x: world.x, y: world.y };
     const objKinds = kinds.filter((k) => k !== 'point');
     if (kinds.includes('point')) {
       const pt = this.pointAt(world);
@@ -841,8 +807,6 @@ export class FigureEditor {
       start: world,
       moved: false,
       originals: new Map(roots.map((x) => [x.id, x.type === 'text' ? { x: x.x, y: x.y } : { x: x.def.x, y: x.def.y }])),
-      // 点をつかんだときは、その点が吸着するように動かす
-      anchor: el.type === 'point' && el.def.kind === 'free' ? el.id : null,
     };
   }
 
@@ -879,22 +843,12 @@ export class FigureEditor {
         if (pr) el.def.t = pr.t;
       }, { history: false, reason: 'drag' });
     } else if (op?.kind === 'move') {
-      let dx = world.x - op.start.x;
-      let dy = world.y - op.start.y;
+      const dx = world.x - op.start.x;
+      const dy = world.y - op.start.y;
       if (!op.moved && Math.hypot(dx, dy) * this.view.ppu < 3) return;
       if (!op.moved) {
         op.moved = true;
         this.store.checkpoint();
-      }
-      if (op.anchor) {
-        const o = op.originals.get(op.anchor);
-        const p = this.gridSnap({ x: o.x + dx, y: o.y + dy }, e);
-        dx = p.x - o.x;
-        dy = p.y - o.y;
-      } else if (this.settings.snap && !e.altKey) {
-        const g = Number(this.settings.gridSize) || 0.5;
-        dx = Math.round(dx / g) * g;
-        dy = Math.round(dy / g) * g;
       }
       this.store.update((st) => {
         for (const el of st.figure.elements) {
@@ -952,7 +906,7 @@ export class FigureEditor {
       this.snapMark = cand.mark === 'free' ? null : { x: cand.x, y: cand.y, kind: cand.mark };
       if (this.draft) this.draft.cursor = cand;
     } else if (kinds.includes('pos') && this.draft) {
-      this.draft.cursor = this.gridSnap(world, e);
+      this.draft.cursor = { ...world };
     }
   }
 
@@ -1055,8 +1009,7 @@ export class FigureEditor {
       return true;
     }
     if (key.startsWith('Arrow') && this.selection.size) {
-      const base = this.settings.snap ? Number(this.settings.gridSize) || 0.5 : 0.1;
-      const step = e.shiftKey ? base * 5 : base;
+      const step = e.shiftKey ? 0.5 : 0.1;
       const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[key];
       const ids = new Set(movableRoots(this.doc, this.selection).map((el) => el.id));
       this.store.update((st) => {

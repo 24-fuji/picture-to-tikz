@@ -24,7 +24,7 @@ export const FIGURE_VERSION = 2;
 export function createFigureDoc() {
   return {
     version: FIGURE_VERSION,
-    settings: { gridSize: 0.5, snap: false, showGrid: false, showAxes: false, scale: 1, autoLabel: true },
+    settings: { scale: 1, autoLabel: true },
     elements: [],
   };
 }
@@ -885,7 +885,8 @@ export const isLinear = (el) => el.type === 'segment' || el.type === 'line';
  */
 export function migrateFigure(doc) {
   if (doc.version >= FIGURE_VERSION) return doc;
-  const out = { version: FIGURE_VERSION, settings: { ...createFigureDoc().settings, ...doc.settings, autoLabel: true }, elements: [] };
+  // グリッド・座標軸の設定はもう使わないので引き継がない
+  const out = { version: FIGURE_VERSION, settings: { ...createFigureDoc().settings, scale: doc.settings?.scale ?? 1 }, elements: [] };
   const points = [];
   const pointAt = (p, props = {}) => {
     const same = points.find((q) => Math.abs(q.def.x - p.x) < 1e-9 && Math.abs(q.def.y - p.y) < 1e-9);
