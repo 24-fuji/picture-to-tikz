@@ -12,6 +12,19 @@ export const BLOCK_KINDS = {
 
 export const WIDTHS = [8, 10, 12, 14, 16];
 
+/** 最初の版のサンプル (英語) が自動保存に残っていたときの日本語訳 */
+const OLD_SAMPLE_TEXT = {
+  'The solutions of the quadratic equation $ax^2 + bx + c = 0$ ($a \\neq 0$) are given by': '二次方程式 $ax^2 + bx + c = 0$ ($a \\neq 0$) の解は',
+  'where $D = b^2 - 4ac$ is the discriminant: two real roots if $D > 0$, a double root if $D = 0$.': 'である。$D = b^2 - 4ac$ を判別式といい、$D > 0$ のとき異なる 2 つの実数解、$D = 0$ のとき重解をもつ。',
+  'Expand $(x+1)^2$ and complete the square:': '$(x+1)^2$ を展開すると',
+};
+
+/** 英語のサンプル文を日本語にする (それ以外はそのまま) */
+export function localizeMathDoc(doc) {
+  for (const b of doc.blocks) if (OLD_SAMPLE_TEXT[b.content]) b.content = OLD_SAMPLE_TEXT[b.content];
+  return doc;
+}
+
 export function createMathDoc() {
   return {
     settings: { width: 12, size: 'normalsize', autoEscape: true },

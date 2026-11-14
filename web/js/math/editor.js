@@ -219,7 +219,7 @@ export class MathEditor {
           'div',
           { class: 'math-empty' },
           h('p', null, 'まだ何もありません'),
-          h('p', null, '左のツールバーから「文章」や「数式」を追加するか、右の記号ボタンを押してください。'),
+          h('p', { class: 'muted' }, '使い方は右上の「ヘルプ」にあります'),
         ),
       );
       return;
@@ -253,7 +253,6 @@ export class MathEditor {
         h('button', { type: 'button', class: 'icon-btn danger', title: '削除', 'aria-label': '削除', onclick: () => this.removeBlock(b.id), innerHTML: ICONS.trash }),
       ),
       view.body,
-      h('div', { class: 'math-card-hint' }, info.hint),
     );
     card.addEventListener('focusin', (e) => {
       const el = e.target.closest('math-field, .math-text');

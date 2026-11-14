@@ -77,18 +77,6 @@ export class SolidInspector extends FigureInspector {
         row('', checkField(b, { get: (st) => st.solid.settings.showFloor !== false, set: (st, v) => { st.solid.settings.showFloor = v; }, label: '床面を表示 (画面だけ・出力されません)' })),
         row('', checkField(b, { get: (st) => st.solid.settings.autoLabel !== false, set: (st, v) => { st.solid.settings.autoLabel = v; }, label: '新しい点に A, B, C… と名前を付ける' })),
       ),
-      section(
-        '使い方',
-        h(
-          'ul',
-          { class: 'tips' },
-          h('li', null, 'GeoGebra 3D と同じく、床面をクリックして点を置き、左のツールで立体を作ります。立方体は底面の 1 辺、円柱は中心 → 半径 → 高さの順にクリックします'),
-          h('li', null, '高さを決めるときは、ポインタを上下に動かしてクリックします (既存の点の上ならその高さ)'),
-          h('li', null, '何もない所をドラッグすると視点が回ります。点はドラッグで水平に、Shift + ドラッグで上下に動きます。上面の頂点をドラッグすると高さが変わります'),
-          h('li', null, '立体の頂点どうしを線分で結ぶと対角線、面ツールで頂点や辺上の点を囲むと切り口を描けます。見えない線は自動で破線になります'),
-          h('li', null, 'ホイールで拡大縮小、右ボタン / 中ボタン / Space + ドラッグで移動'),
-        ),
-      ),
     ];
   }
 

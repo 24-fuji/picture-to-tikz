@@ -248,7 +248,7 @@ test('目盛り間隔は pgfplots と同じ規則', () => {
 });
 
 import { textToTeX, blockToTeX, generateMath, normalizeMath } from '../web/js/math/latex.js';
-import { createMathDoc, createBlock, alignAt, alignLines, splitInlineMath } from '../web/js/math/model.js';
+import { createMathDoc, createBlock, alignAt, alignLines, splitInlineMath, localizeMathDoc } from '../web/js/math/model.js';
 
 test('数式モード: 文章中の数式とエスケープ', () => {
   assert.equal(textToTeX('解は $x = θ$ で 100% の a_1 & b'), '解は $x = \\theta$ で 100\\% の a\\_1 \\& b');
@@ -372,4 +372,12 @@ test('立体: 円柱の底面は奥の半分が破線, 斜投影の基底', () =
   assert.equal(item.lines.length, 2); // 輪郭の母線
   doc.settings.projection = 'oblique';
   assert.match(generateSolid(doc).code, /x=\{\(-0\.354cm,-0\.354cm\)\}, y=\{\(1cm,0cm\)\}, z=\{\(0cm,1cm\)\}/);
+});
+
+test('数式: 自動保存に残った最初の版の英語のサンプル文は日本語にする', () => {
+  const doc = createMathDoc();
+  doc.blocks.push(createBlock('text', 'Expand $(x+1)^2$ and complete the square:'), createBlock('text', 'My own text'));
+  localizeMathDoc(doc);
+  assert.equal(doc.blocks[0].content, '$(x+1)^2$ を展開すると');
+  assert.equal(doc.blocks[1].content, 'My own text');
 });

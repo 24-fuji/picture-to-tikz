@@ -8,7 +8,10 @@ const PREF_KEY = 'picture-to-tikz:output';
 function loadPrefs() {
   const defaults = { view: 'code', standalone: true, comments: true, auto: true, engine: 'auto', zoom: 'fit' };
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') };
+    const prefs = { ...defaults, ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') };
+    // 以前の「両方」表示はプレビューにする
+    if (!['code', 'preview'].includes(prefs.view)) prefs.view = 'preview';
+    return prefs;
   } catch {
     return defaults;
   }
@@ -106,7 +109,7 @@ export class OutputPane {
     const tab = (view, label, icon) =>
       h('button', { type: 'button', class: 'tab', dataset: { view }, onclick: () => this.setView(view) }, h('span', { class: 'icon', innerHTML: ICONS[icon] }), label);
 
-    this.tabs = h('div', { class: 'tabs', role: 'tablist' }, tab('code', 'TikZ コード', 'code'), tab('preview', 'プレビュー', 'image'), tab('split', '両方', 'split'));
+    this.tabs = h('div', { class: 'tabs', role: 'tablist' }, tab('code', 'TikZ コード', 'code'), tab('preview', 'プレビュー', 'image'));
 
     // コード
     const seg = (key, value, label) =>
