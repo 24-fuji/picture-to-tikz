@@ -268,7 +268,8 @@ test('数式モード: 文書全体 (文章と数式が混在)', () => {
   doc.blocks.push(createBlock('text', 'A $x$'), createBlock('display', 'x=1'), createBlock('text', 'B'), createBlock('text', 'C'));
   const r = generateMath(doc, { comments: false });
   assert.match(r.code, /\\documentclass\[varwidth=12cm, border=8pt\]\{standalone\}/);
-  assert.match(r.compileSource, /\\begin\{tikzpicture\}\n\\node\[anchor=north west, inner sep=0pt\] \{\\begin\{minipage\}\{12cm\}/);
+  // プレビュー (ブラウザ内 LuaLaTeX) も文書全体をそのままコンパイルする
+  assert.equal(r.compileSource, generateMath(doc, { comments: false }).code.replace(/^  % .*\n/gm, ''));
   assert.ok(r.code.includes('A $x$\n  \\[\n    x=1\n  \\]\n  B\n\n  C\n'), r.code);
   assert.equal(r.needsLua, false);
   const jp = createMathDoc();
@@ -612,6 +613,9 @@ test('ラベルを動かした量は xshift / yshift で出力する (回した�
   assert.ok(gc.includes('ylabel style={xshift=-4pt, yshift=-10pt}'), gc);
   assert.ok(gc.includes('title style={yshift=3pt}'), gc);
   assert.ok(gc.includes('node[above right, xshift=2pt, yshift=2pt] {$P$}'), gc);
+  // 目盛りの線は描かない. 数字を書かないときは ticks=none
+  assert.ok(gc.includes('major tick length=0pt') && !gc.includes('ticks=none'));
+  assert.ok(generateGraph({ ...g, axis: { ...g.axis, tickLabels: false } }).code.includes('ticks=none'));
   // 凡例 (式) は枠ごと動かす
   g.series.push(createSeries('function', g, { expr: 'x^2' }));
   g.axis.labelShift.legend = { x: -20, y: 48 };

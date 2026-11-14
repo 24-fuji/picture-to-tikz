@@ -14,8 +14,6 @@ import { legendText } from './pgfplots.js';
 
 /** 文字の大きさ (pt) */
 const FONT_PT = 10;
-/** 目盛りの長さ (pgfplots の major tick length = 0.15cm) */
-const TICK = 0.15 * 28.4528;
 /** 軸の線の太さ (pt) */
 const AXIS_LW = 0.4;
 /** タイトルと枠の間 (every axis title shift) */
@@ -187,37 +185,19 @@ export class GraphEditor {
     const X = (v) => ((v - ax.xmin) / L.xr) * w;
     const Y = (v) => ((v - ax.ymin) / L.yr) * h;
     const items = [];
-    const lines = [];
     const middle = ax.lines === 'middle';
     const boxed = !ax.lines || ax.lines === 'box';
     // 軸の線の位置 (pt)
     const cross = axisCrossing(ax);
     const xAxisY = middle ? Y(cross.y) : 0;
     const yAxisX = middle ? X(cross.x) : 0;
-    // 目盛り: 枠は内側 (inside)、枠でない軸は線をまたぐ (center)
-    const shift = boxed ? 0 : TICK / 2;
-    const xt = ticks(ax.xmin, ax.xmax, tickStep(ax, 'x'));
-    const yt = ticks(ax.ymin, ax.ymax, tickStep(ax, 'y'));
-    // 交点の目盛り・数字は描かない (hide obscured ticks)
+    // 目盛りの線は描かない (出力も major tick length=0pt). 数字は「目盛りの数字を書く」のときだけ
+    const numbers = ax.tickLabels !== false;
+    const xt = numbers ? ticks(ax.xmin, ax.xmax, tickStep(ax, 'x')) : [];
+    const yt = numbers ? ticks(ax.ymin, ax.ymax, tickStep(ax, 'y')) : [];
+    // 交点の数字は書かない (hide obscured ticks)
     const xs = middle ? xt.filter((v) => Math.abs(v - cross.x) > 1e-9 * L.xr) : xt;
     const ys = middle ? yt.filter((v) => Math.abs(v - cross.y) > 1e-9 * L.yr) : yt;
-    const seg = (x1, y1, x2, y2) => {
-      const a = this.P(x1, y1);
-      const b = this.P(x2, y2);
-      lines.push(`M${a.x},${a.y} L${b.x},${b.y}`);
-    };
-    for (const v of xs) {
-      if (boxed) {
-        seg(X(v), 0, X(v), TICK);
-        seg(X(v), h, X(v), h - TICK);
-      } else seg(X(v), xAxisY - TICK / 2, X(v), xAxisY + TICK / 2);
-    }
-    for (const v of ys) {
-      if (boxed) {
-        seg(0, Y(v), TICK, Y(v));
-        seg(w, Y(v), w - TICK, Y(v));
-      } else seg(yAxisX - TICK / 2, Y(v), yAxisX + TICK / 2, Y(v));
-    }
     // 軸の線
     const axisStroke = { stroke: '#000', 'stroke-width': AXIS_LW * k, fill: 'none' };
     if (boxed) {
@@ -233,11 +213,9 @@ export class GraphEditor {
       arrowLine(0, xAxisY, w, xAxisY);
       arrowLine(yAxisX, 0, yAxisX, h);
     }
-    // 目盛りの線は細い灰色 (pgfplots の every tick = very thin, gray)
-    items.push({ node: s('path', { d: lines.join(' '), stroke: cssColor('gray'), 'stroke-width': 0.2 * k, fill: 'none' }) });
-    // 目盛りの数字 (x は下、y は左. 枠でない軸は目盛りの半分だけ離す)
-    const xl = xs.map((v) => this.label(tickLabel(v), { x: X(v), y: xAxisY - shift }, 'below'));
-    const yl = ys.map((v) => this.label(tickLabel(v), { x: yAxisX - shift, y: Y(v) }, 'left'));
+    // 目盛りの数字 (x は軸の下、y は軸の左)
+    const xl = xs.map((v) => this.label(tickLabel(v), { x: X(v), y: xAxisY }, 'below'));
+    const yl = ys.map((v) => this.label(tickLabel(v), { x: yAxisX, y: Y(v) }, 'left'));
     items.push(...xl, ...yl);
     // 軸の名前
     const xlabel = labelToTeX(ax.xlabel, 'auto');
@@ -249,8 +227,9 @@ export class GraphEditor {
     } else {
       // 目盛りの数字の外側 (pgfplots の ticklabel cs): 数字のノードの外周までの距離
       const sep = 2 * INNER_SEP * FONT_PT + 0.2;
-      const xd = shift + sep + Math.max(0, ...xl.map((l) => (l.height + l.depth) / k));
-      const yd = shift + sep + Math.max(0, ...yl.map((l) => l.width / k));
+      // 数字がないときは軸のすぐ外に付く
+      const xd = xl.length ? sep + Math.max(...xl.map((l) => (l.height + l.depth) / k)) : 0;
+      const yd = yl.length ? sep + Math.max(...yl.map((l) => l.width / k)) : 0;
       if (xlabel) items.push(this.label(xlabel, { x: w / 2, y: -xd }, 'below', { drag: { id: 'axis', key: 'xlabel' } }));
       if (ylabel) items.push(this.label(ylabel, { x: -yd, y: h / 2 }, 'above', { rotate: 90, drag: { id: 'axis', key: 'ylabel' } }));
     }
