@@ -2,6 +2,7 @@
 
 import { createFigureDoc, createElement as E, freePoint } from './figure/model.js';
 import { createGraphDoc, createSeries } from './graph/model.js';
+import { createSolidDoc, createSolidElement as S, derivedVertexIndices } from './solid/model.js';
 
 /** 図のサンプルを組み立てる. P(x, y, props) は点を作って id を返す (点は打たず、名前だけ) */
 function figure(build) {
@@ -81,6 +82,91 @@ export const FIGURE_SAMPLES = [
         box(7, '出力', 'red');
         add(E('segment', { a: P(4.75, 0), b: P(4.75, -1.2), style: { dash: 'dashed', arrow: '->' } }));
         add(E('text', { x: 4.75, y: -1.5, text: 'ログ保存', size: 'small', pos: 'below' }));
+      }),
+  },
+];
+
+/**
+ * 立体のサンプルを組み立てる. P(x, y, z, label) は点、solid(el, labels) は立体と頂点の点を作る
+ * (labels は derivedVertexIndices の順の頂点の名前).
+ */
+function solidFigure(build) {
+  const doc = createSolidDoc();
+  const add = (el) => {
+    doc.elements.push(el);
+    return el.id;
+  };
+  const P = (x, y, z, label = '', props = {}) => add(S('point', { def: { kind: 'free', x, y, z }, label, dot: false, ...props }));
+  const solid = (el, labels = []) => {
+    add(el);
+    const ids = derivedVertexIndices(el).map((k, i) => add(S('point', { def: { kind: 'vertex', solid: el.id, k }, label: labels[i] || '', dot: false })));
+    return ids;
+  };
+  build(add, P, solid);
+  return doc;
+}
+
+export const SOLID_SAMPLES = [
+  {
+    id: 'cube',
+    label: '立方体と対角線',
+    build: () =>
+      solidFigure((add, P, solid) => {
+        const A = P(2, 0, 0, 'A');
+        const B = P(2, 2, 0, 'B');
+        const [, , , , G] = solid(S('cube', { a: A, b: B, style: { width: 'thick' } }), ['C', 'D', 'E', 'F', 'G', 'H']);
+        // 対角線 AG は立方体の中を通るので破線になる
+        add(S('segment', { a: A, b: G, style: { stroke: 'red', width: 'thick' } }));
+      }),
+  },
+  {
+    id: 'section',
+    label: '立方体の切り口',
+    build: () =>
+      solidFigure((add, P, solid) => {
+        const A = P(2, 0, 0, 'A');
+        const B = P(2, 2, 0, 'B');
+        const [, D, E] = solid(S('cube', { a: A, b: B }), ['C', 'D', 'E', 'F', 'G', 'H']);
+        add(S('polygon', { points: [B, D, E], style: { stroke: 'blue', fill: 'blue', fillTint: 30, fillOpacity: 0.5 } }));
+      }),
+  },
+  {
+    id: 'pyramid',
+    label: '正四角錐と高さ',
+    build: () =>
+      solidFigure((add, P) => {
+        const A = P(1.5, -1.5, 0, 'A');
+        const B = P(1.5, 1.5, 0, 'B');
+        const C = P(-1.5, 1.5, 0, 'C');
+        const D = P(-1.5, -1.5, 0, 'D');
+        const O = P(0, 0, 3, 'O');
+        add(S('pyramid', { points: [A, B, C, D], apex: O, style: { width: 'thick' } }));
+        // 底面の中心 H (AC の中点) と高さ OH
+        const H = add(S('point', { def: { kind: 'mid', a: A, b: C }, label: 'H', dot: false }));
+        add(S('segment', { a: O, b: H, label: 'h' }));
+        add(S('angle', { a: O, o: H, b: A, radius: 0.3 }));
+      }),
+  },
+  {
+    id: 'round',
+    label: '円柱と円錐',
+    build: () =>
+      solidFigure((add, P, solid) => {
+        const O1 = P(0, -1.8, 0, 'O', { dot: true });
+        solid(S('cylinder', { c: O1, r: 1, h: 2.5, style: { width: 'thick' } }));
+        const O2 = P(0, 1.8, 0, "O'", { dot: true });
+        solid(S('cone', { c: O2, r: 1, h: 2.5, style: { width: 'thick' } }), ['A']);
+      }),
+  },
+  {
+    id: 'sphere',
+    label: '球と半径',
+    build: () =>
+      solidFigure((add, P) => {
+        const O = P(0, 0, 0, 'O', { dot: true });
+        const R = P(0, 2, 0, '');
+        add(S('sphere', { c: O, r: 2, style: { width: 'thick' } }));
+        add(S('segment', { a: O, b: R, label: 'r' }));
       }),
   },
 ];

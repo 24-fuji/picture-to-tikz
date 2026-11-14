@@ -25,9 +25,10 @@
         <div class="stage">
           <div class="canvas-wrap">
             <div id="figure-canvas" class="canvas-host figure-only"></div>
+            <div id="solid-canvas" class="canvas-host solid-only"></div>
             <div id="graph-canvas" class="canvas-host graph-only"></div>
             <div id="math-canvas" class="canvas-host math-only"></div>
-            <div id="canvas-controls" class="canvas-controls figure-only"></div>
+            <div id="canvas-controls" class="canvas-controls draw-only"></div>
           </div>
           <footer class="statusbar">
             <span id="status-hint" class="status-hint"></span>
@@ -44,6 +45,16 @@
             <div class="inspector-block layers-block">
               <h2 class="block-title">レイヤー <small>上ほど手前 (コードでは後ろ)</small></h2>
               <div id="figure-layers" class="inspector-scroll"></div>
+            </div>
+          </div>
+          <div class="solid-only inspector-split">
+            <div class="inspector-block props-block">
+              <h2 class="block-title">プロパティ</h2>
+              <div id="solid-props" class="inspector-scroll"></div>
+            </div>
+            <div class="inspector-block layers-block">
+              <h2 class="block-title">オブジェクト <small>上ほど手前 (コードでは後ろ)</small></h2>
+              <div id="solid-layers" class="inspector-scroll"></div>
             </div>
           </div>
           <div class="graph-only inspector-block">

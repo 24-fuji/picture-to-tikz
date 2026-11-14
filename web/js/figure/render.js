@@ -104,7 +104,7 @@ export function renderLabel(tex, anchor, pos, fontPx, color, { rotate = 0 } = {}
 }
 
 /** 線の SVG 属性 */
-function strokeAttrs(style, view) {
+export function strokeAttrs(style, view) {
   if (!style.stroke) return { stroke: 'none' };
   const lwPt = lineWidthPt(style.width);
   const lw = Math.max(1, lwPt * view.ptPx);
@@ -117,7 +117,7 @@ function strokeAttrs(style, view) {
   };
 }
 
-function fillAttrs(style) {
+export function fillAttrs(style) {
   if (!style.fill) return { fill: 'none' };
   return { fill: cssColor(style.fill, style.fillTint), 'fill-opacity': style.fillOpacity < 1 ? style.fillOpacity : null };
 }
@@ -152,7 +152,7 @@ function arrowHead(tip, from, style, view) {
   return s('path', { d: `M${tip.x},${tip.y} L${a.x},${a.y} L${c.x},${c.y} L${b.x},${b.y} Z`, fill: color });
 }
 
-function arrowHeads(pts, style, view) {
+export function arrowHeads(pts, style, view) {
   const out = [];
   if (!style.stroke || !style.arrow || style.arrow === 'none' || pts.length < 2) return out;
   if (style.arrow === '->' || style.arrow === '<->') out.push(arrowHead(pts[pts.length - 1], pts[pts.length - 2], style, view));

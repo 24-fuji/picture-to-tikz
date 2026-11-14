@@ -59,8 +59,9 @@ const CATEGORY_LABELS = {
   text: { text: 'テキスト', cls: 'cat-text' },
 };
 
-export function categoryChip(el) {
-  const c = CATEGORY_LABELS[category(el)];
+/** 分類の印. cat は分類の決め方 (立体図形では立体用のものを渡す) */
+export function categoryChip(el, cat = category) {
+  const c = CATEGORY_LABELS[cat(el)];
   return h('span', { class: `chip ${c.cls}` }, c.text);
 }
 
@@ -368,13 +369,13 @@ export class FigureInspector {
   }
 
   /** 線と塗りの設定 (複数選択時は全要素に適用) */
-  styleSections(els, setter, getter) {
+  styleSections(els, setter, getter, { fillable: canFill = (e) => ['rect', 'circle', 'ellipse', 'angle'].includes(e.type) || (e.type === 'polygon' && e.closed) } = {}) {
     const b = this.binder;
     const st = (key) => ({ get: getter((e) => e.style[key]), set: setter((e, v) => { e.style[key] = v; }) });
     const types = new Set(els.map((e) => e.type));
     const colorOnly = [...types].every((t) => t === 'point' || t === 'text');
     const hasArrow = els.some((e) => e.type === 'segment' || (e.type === 'line' && e.def.kind === 'ray') || (e.type === 'polygon' && !e.closed) || (e.type === 'angle' && e.kind !== 'right'));
-    const fillable = els.some((e) => ['rect', 'circle', 'ellipse', 'angle'].includes(e.type) || (e.type === 'polygon' && e.closed));
+    const fillable = els.some(canFill);
     const sections = [];
 
     if (colorOnly) {

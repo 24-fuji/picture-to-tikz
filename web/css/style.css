@@ -372,12 +372,12 @@ pre {
   background: var(--panel);
 }
 
-body[data-mode='figure'] .graph-only,
-body[data-mode='figure'] .math-only,
-body[data-mode='graph'] .figure-only,
-body[data-mode='graph'] .math-only,
-body[data-mode='math'] .figure-only,
-body[data-mode='math'] .graph-only,
+/* モードごとの表示 (draw-only は平面図形と立体図形の両方) */
+body:not([data-mode='figure']) .figure-only,
+body:not([data-mode='solid']) .solid-only,
+body:not([data-mode='graph']) .graph-only,
+body:not([data-mode='math']) .math-only,
+body:not([data-mode='figure']):not([data-mode='solid']) .draw-only,
 body[data-mode='math'] .not-math {
   display: none !important;
 }
@@ -630,6 +630,39 @@ body[data-mode='math'] .not-math {
 
 
 /* 図形上の点 / 交点になる位置 */
+.canvas .snap-ground {
+  stroke: rgb(79 70 229 / 45%);
+}
+
+/* 立体図形: 床面 (グリッドなし) と選択の強調 */
+.canvas .floor {
+  fill: #eef2f7;
+  stroke: #d5dce6;
+  stroke-width: 1;
+}
+
+.canvas .ghost-point.dependent {
+  fill: #d1d5db;
+}
+
+.canvas .sel-line,
+.canvas .hover-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.canvas .sel-line {
+  opacity: 0.4;
+}
+
+.canvas .hover-line {
+  opacity: 0.22;
+}
+
 .canvas .snap-on {
   stroke: #0891b2;
 }

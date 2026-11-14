@@ -5,7 +5,7 @@ import { ICONS } from './icons.js';
 import { Store } from './store.js';
 import { createFigureDoc, migrateFigure } from './figure/model.js';
 import { FigureEditor, TOOLS, TOOL_GROUPS } from './figure/editor.js';
-import { FigureInspector } from './figure/inspector.js';
+import { FigureInspector, categoryChip } from './figure/inspector.js';
 import { LayersPanel } from './figure/layers.js';
 import { generateFigure } from './figure/tikz.js';
 import { createGraphDoc, SERIES_TYPES } from './graph/model.js';
@@ -15,8 +15,12 @@ import { generateGraph } from './graph/pgfplots.js';
 import { createMathDoc, BLOCK_KINDS } from './math/model.js';
 import { MathEditor } from './math/editor.js';
 import { generateMath } from './math/latex.js';
+import { createSolidDoc, displayName as solidName, category as solidCategory } from './solid/model.js';
+import { SolidEditor, SOLID_TOOLS, SOLID_TOOL_GROUPS } from './solid/editor.js';
+import { SolidInspector } from './solid/inspector.js';
+import { generateSolid } from './solid/tikz.js';
 import { OutputPane } from './output.js';
-import { FIGURE_SAMPLES, GRAPH_SAMPLES } from './samples.js';
+import { FIGURE_SAMPLES, GRAPH_SAMPLES, SOLID_SAMPLES } from './samples.js';
 
 const DOC_KEY = 'picture-to-tikz:doc:v1';
 const UI_KEY = 'picture-to-tikz:ui';
@@ -40,13 +44,24 @@ function saveJSON(key, value) {
 }
 
 const validMath = (m) => Array.isArray(m?.blocks) && m.settings;
+const validSolid = (d) => Array.isArray(d?.elements) && d.settings;
 
 function initialState() {
   const saved = loadJSON(DOC_KEY);
-  if (saved?.figure?.elements && saved?.graph?.series) return { figure: migrateFigure(saved.figure), graph: saved.graph, math: validMath(saved.math) ? saved.math : createMathDoc() };
+  if (saved?.figure?.elements && saved?.graph?.series) {
+    return {
+      figure: migrateFigure(saved.figure),
+      solid: validSolid(saved.solid) ? saved.solid : SOLID_SAMPLES[0].build(),
+      graph: saved.graph,
+      math: validMath(saved.math) ? saved.math : createMathDoc(),
+    };
+  }
   // 初回はサンプルを表示してできることが分かるようにする (数式は空から)
-  return { figure: FIGURE_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: createMathDoc() };
+  return { figure: FIGURE_SAMPLES[0].build(), solid: SOLID_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: createMathDoc() };
 }
+
+/** 作図ツールを持つモード (平面図形・立体図形) */
+const DRAW_MODES = ['figure', 'solid'];
 
 const ui = { mode: 'figure', leftWidth: 58, ...(loadJSON(UI_KEY) || {}) };
 const saveUi = () => saveJSON(UI_KEY, ui);
@@ -66,6 +81,7 @@ const output = new OutputPane($('#output'), {
   onOptionsChange: () => regenerate(),
   onPickElement: (id) => {
     if (ui.mode === 'figure') figure.setSelection([id]);
+    else if (ui.mode === 'solid') solid.setSelection([id]);
     else if (ui.mode === 'graph') graph.select(id);
     else math.select(id);
   },
@@ -83,6 +99,25 @@ const figure = new FigureEditor($('#figure-canvas'), store, {
 });
 const figureInspector = new FigureInspector($('#figure-props'), store, figure);
 const layers = new LayersPanel($('#figure-layers'), store, figure);
+
+const solid = new SolidEditor($('#solid-canvas'), store, {
+  onSelect: (ids) => {
+    solidInspector.update();
+    solidLayers.update();
+    output.setSelection(ids);
+  },
+  onToolChange: () => renderToolbar(),
+  onStatus: (st) => ui.mode === 'solid' && setStatus(st),
+  onRequestFocus: (kind) => requestAnimationFrame(() => solidInspector.focus(kind)),
+});
+const solidInspector = new SolidInspector($('#solid-props'), store, solid);
+const solidLayers = new LayersPanel($('#solid-layers'), store, solid, {
+  key: 'solid',
+  name: solidName,
+  cat: solidCategory,
+  chip: (el) => categoryChip(el, solidCategory),
+  icon: (el) => (el.type === 'point' ? (el.def.kind === 'mid' ? 'midpoint' : 'point') : el.type === 'segment' ? (el.style.arrow !== 'none' ? 'arrow' : 'segment') : el.type === 'polygon' ? 'face' : el.type),
+});
 
 const graph = new GraphEditor($('#graph-canvas'), store, {
   onSelect: (id) => {
@@ -102,7 +137,8 @@ const math = new MathEditor($('#math-canvas'), $('#math-props'), store, {
 
 function regenerate() {
   const opts = output.options;
-  const result = ui.mode === 'figure' ? generateFigure(store.state.figure, opts) : ui.mode === 'graph' ? generateGraph(store.state.graph, opts) : generateMath(store.state.math, opts);
+  const generate = { figure: () => generateFigure(store.state.figure, opts), solid: () => generateSolid(store.state.solid, opts), graph: () => generateGraph(store.state.graph, opts), math: () => generateMath(store.state.math, opts) };
+  const result = generate[ui.mode]();
   output.setResult(result);
 }
 
@@ -119,6 +155,12 @@ function refresh() {
       figure.render();
       figureInspector.update();
       layers.update();
+    } else if (ui.mode === 'solid') {
+      const ids = new Set(store.state.solid.elements.map((el) => el.id));
+      if ([...solid.selection].some((id) => !ids.has(id))) solid.selection = new Set([...solid.selection].filter((id) => ids.has(id)));
+      solid.render();
+      solidInspector.update();
+      solidLayers.update();
     } else if (ui.mode === 'math') {
       math.render();
     } else {
@@ -131,7 +173,7 @@ function refresh() {
   });
 }
 
-const autosave = debounce(() => saveJSON(DOC_KEY, { figure: store.state.figure, graph: store.state.graph, math: store.state.math }), 400);
+const autosave = debounce(() => saveJSON(DOC_KEY, { figure: store.state.figure, solid: store.state.solid, graph: store.state.graph, math: store.state.math }), 400);
 store.subscribe(() => {
   refresh();
   autosave();
@@ -141,8 +183,8 @@ store.subscribe(() => {
 
 function renderToolbar() {
   const bar = $('#toolbar');
-  if (ui.mode === 'figure') {
-    bar.replaceChildren(h('div', { class: 'tool-group' }, TOOL_GROUPS.map(toolGroupButton)));
+  if (DRAW_MODES.includes(ui.mode)) {
+    bar.replaceChildren(h('div', { class: 'tool-group' }, (ui.mode === 'solid' ? SOLID_TOOL_GROUPS : TOOL_GROUPS).map(toolGroupButton)));
   } else if (ui.mode === 'math') {
     bar.replaceChildren(
       h(
@@ -167,22 +209,25 @@ function renderToolbar() {
 }
 
 /**
- * 図モードのツールボタン. GeoGebra と同じく、関連するツールを 1 つのボタンにまとめ、
+ * 平面図形・立体図形のツールボタン. GeoGebra と同じく、関連するツールを 1 つのボタンにまとめ、
  * 押すと一覧 (中点・交点など) が開く. ボタンには最後に使ったツールを出す.
  */
 const lastTool = {};
 function toolGroupButton(group, gi) {
-  const current = group.tools.includes(figure.tool) ? figure.tool : lastTool[gi] || group.tools[0];
-  const t = TOOLS.find((x) => x.id === current);
+  const ed = ui.mode === 'solid' ? solid : figure;
+  const tools = ui.mode === 'solid' ? SOLID_TOOLS : TOOLS;
+  const memo = (lastTool[ui.mode] ??= {});
+  const current = group.tools.includes(ed.tool) ? ed.tool : memo[gi] || group.tools[0];
+  const t = tools.find((x) => x.id === current);
   const many = group.tools.length > 1;
   const choose = (id) => {
-    lastTool[gi] = id;
-    figure.setTool(id);
-    figure.svg.focus();
+    memo[gi] = id;
+    ed.setTool(id);
+    ed.svg.focus();
   };
   const btn = h('button', {
     type: 'button',
-    class: `tool${group.tools.includes(figure.tool) ? ' active' : ''}${many ? ' has-more' : ''}`,
+    class: `tool${group.tools.includes(ed.tool) ? ' active' : ''}${many ? ' has-more' : ''}`,
     title: `${t.label} (${t.key})\n${t.hint}${many ? `\n(押すと「${group.label}」のほかのツールも選べます)` : ''}`,
     'aria-label': t.label,
     innerHTML: ICONS[current],
@@ -198,12 +243,12 @@ function toolGroupButton(group, gi) {
     { class: 'menu tool-menu', hidden: true, dataset: { group: gi } },
     h('div', { class: 'menu-title' }, group.label),
     group.tools.map((id) => {
-      const x = TOOLS.find((y) => y.id === id);
+      const x = tools.find((y) => y.id === id);
       return h(
         'button',
         {
           type: 'button',
-          class: `menu-item tool-item${figure.tool === id ? ' active' : ''}`,
+          class: `menu-item tool-item${ed.tool === id ? ' active' : ''}`,
           title: x.hint,
           onclick: (e) => {
             e.stopPropagation();
@@ -243,6 +288,11 @@ function setMode(mode) {
     figure.status();
     figureInspector.signature = null;
     output.setSelection([...figure.selection]);
+  } else if (mode === 'solid') {
+    solid.resize();
+    solid.status();
+    solidInspector.signature = null;
+    output.setSelection([...solid.selection]);
   } else if (mode === 'math') {
     math.signature = null;
     math.status();
@@ -259,8 +309,8 @@ function setMode(mode) {
 function renderSamples() {
   // 数式モードにはサンプルがない (ボタンごと隠す)
   if (ui.mode === 'math') return;
-  const list = { figure: FIGURE_SAMPLES, graph: GRAPH_SAMPLES }[ui.mode];
-  const title = { figure: '図のサンプル', graph: 'グラフのサンプル' }[ui.mode];
+  const list = { figure: FIGURE_SAMPLES, solid: SOLID_SAMPLES, graph: GRAPH_SAMPLES }[ui.mode];
+  const title = { figure: '平面図形のサンプル', solid: '立体図形のサンプル', graph: 'グラフのサンプル' }[ui.mode];
   $('#samples-menu').replaceChildren(
     h('div', { class: 'menu-title' }, title),
     ...list.map((sm) =>
@@ -272,9 +322,10 @@ function renderSamples() {
           store.update((st) => {
             st[ui.mode] = sm.build();
           });
-          if (ui.mode === 'figure') {
-            figure.setSelection([]);
-            requestAnimationFrame(() => figure.fit());
+          if (DRAW_MODES.includes(ui.mode)) {
+            const ed = ui.mode === 'solid' ? solid : figure;
+            ed.setSelection([]);
+            requestAnimationFrame(() => ed.fit());
           } else graph.select(null);
         },
       }, sm.label),
@@ -293,6 +344,7 @@ function updateUndoButtons() {
 
 function undo() {
   figure.cancelDraft();
+  solid.cancelDraft();
   store.undo();
 }
 
@@ -301,18 +353,19 @@ function redo() {
 }
 
 function newDocument() {
-  const name = { figure: '図', graph: 'グラフ', math: '数式' }[ui.mode];
+  const name = { figure: '平面図形', solid: '立体図形', graph: 'グラフ', math: '数式' }[ui.mode];
   if (!confirm(`現在の${name}を消して新しく始めますか? (元に戻すで復元できます)`)) return;
   store.update((st) => {
-    st[ui.mode] = { figure: createFigureDoc, graph: createGraphDoc, math: createMathDoc }[ui.mode]();
+    st[ui.mode] = { figure: createFigureDoc, solid: createSolidDoc, graph: createGraphDoc, math: createMathDoc }[ui.mode]();
   });
   if (ui.mode === 'figure') figure.setSelection([]);
+  else if (ui.mode === 'solid') solid.setSelection([]);
   else if (ui.mode === 'graph') graph.select(null);
   else math.select(null);
 }
 
 function saveFile() {
-  const data = { app: 'picture-to-tikz', version: 1, mode: ui.mode, figure: store.state.figure, graph: store.state.graph, math: store.state.math };
+  const data = { app: 'picture-to-tikz', version: 1, mode: ui.mode, figure: store.state.figure, solid: store.state.solid, graph: store.state.graph, math: store.state.math };
   download('picture-to-tikz.json', JSON.stringify(data, null, 2), 'application/json');
 }
 
@@ -322,8 +375,9 @@ function openFile(file) {
     try {
       const data = JSON.parse(reader.result);
       if (data.app !== 'picture-to-tikz' || !data.figure?.elements || !data.graph?.series) throw new Error('形式が違います');
-      store.replace({ figure: migrateFigure(data.figure), graph: data.graph, math: validMath(data.math) ? data.math : createMathDoc() });
+      store.replace({ figure: migrateFigure(data.figure), solid: validSolid(data.solid) ? data.solid : createSolidDoc(), graph: data.graph, math: validMath(data.math) ? data.math : createMathDoc() });
       figure.setSelection([]);
+      solid.setSelection([]);
       graph.select(null);
       math.select(null);
       if (data.mode) setMode(data.mode);
@@ -339,7 +393,8 @@ function buildHeader() {
   const icon = (name) => h('span', { class: 'icon', innerHTML: ICONS[name] });
   const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => e.target.files[0] && openFile(e.target.files[0]) });
   $('#mode-switch').replaceChildren(
-    h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'figure' }, onclick: () => setMode('figure') }, icon('figure'), '図'),
+    h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'figure' }, onclick: () => setMode('figure') }, icon('figure'), '平面図形'),
+    h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'solid' }, onclick: () => setMode('solid') }, icon('solid'), '立体図形'),
     h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'graph' }, onclick: () => setMode('graph') }, icon('graph'), 'グラフ'),
     h('button', { type: 'button', class: 'seg-btn', dataset: { mode: 'math' }, onclick: () => setMode('math') }, icon('math'), '数式'),
   );
@@ -371,11 +426,13 @@ function buildHeader() {
 
 function buildCanvasControls() {
   const icon = (name) => h('span', { class: 'icon', innerHTML: ICONS[name] });
+  // 平面図形・立体図形で共通 (そのときのモードのキャンバスを操作する)
+  const ed = () => (ui.mode === 'solid' ? solid : figure);
   $('#canvas-controls').replaceChildren(
-    h('button', { type: 'button', class: 'icon-btn', title: '縮小', onclick: () => figure.zoomAt(1 / 1.25) }, icon('zoomOut')),
-    h('button', { type: 'button', class: 'icon-btn', title: '100% に戻す', onclick: () => figure.resetZoom() }, '100%'),
-    h('button', { type: 'button', class: 'icon-btn', title: '拡大', onclick: () => figure.zoomAt(1.25) }, icon('zoomIn')),
-    h('button', { type: 'button', class: 'icon-btn', title: '全体を表示', onclick: () => figure.fit() }, icon('fit')),
+    h('button', { type: 'button', class: 'icon-btn', title: '縮小', onclick: () => ed().zoomAt(1 / 1.25) }, icon('zoomOut')),
+    h('button', { type: 'button', class: 'icon-btn', title: '100% に戻す', onclick: () => ed().resetZoom() }, '100%'),
+    h('button', { type: 'button', class: 'icon-btn', title: '拡大', onclick: () => ed().zoomAt(1.25) }, icon('zoomIn')),
+    h('button', { type: 'button', class: 'icon-btn', title: '全体を表示', onclick: () => ed().fit() }, icon('fit')),
   );
 }
 
@@ -411,7 +468,7 @@ function isTyping(e) {
 
 document.addEventListener('keydown', (e) => {
   if (isTyping(e)) {
-    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && ui.mode === 'figure') figure.svg.focus();
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && DRAW_MODES.includes(ui.mode)) (ui.mode === 'solid' ? solid : figure).svg.focus();
     if (e.key === 'Escape') e.target.blur();
     return;
   }
@@ -432,14 +489,15 @@ document.addEventListener('keydown', (e) => {
     saveFile();
     return;
   }
-  if (ui.mode === 'figure') {
+  if (DRAW_MODES.includes(ui.mode)) {
+    const ed = ui.mode === 'solid' ? solid : figure;
     if (e.key === ' ') {
-      figure.spaceDown = true;
-      figure.svg.classList.add('panning');
+      ed.spaceDown = true;
+      ed.svg.classList.add('panning');
       e.preventDefault();
       return;
     }
-    if (figure.handleKey(e)) e.preventDefault();
+    if (ed.handleKey(e)) e.preventDefault();
   } else if (ui.mode === 'graph' && (e.key === 'Delete' || e.key === 'Backspace') && graph.selectedId) {
     store.update((st) => {
       st.graph.series = st.graph.series.filter((x) => x.id !== graph.selectedId);
@@ -451,8 +509,10 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('keyup', (e) => {
   if (e.key === ' ') {
-    figure.spaceDown = false;
-    figure.svg.classList.remove('panning');
+    for (const ed of [figure, solid]) {
+      ed.spaceDown = false;
+      ed.svg.classList.remove('panning');
+    }
   }
 });
 
@@ -461,10 +521,11 @@ document.addEventListener('keyup', (e) => {
 buildHeader();
 buildCanvasControls();
 setupResizer();
-setMode(['graph', 'math'].includes(ui.mode) ? ui.mode : 'figure');
+setMode(['solid', 'graph', 'math'].includes(ui.mode) ? ui.mode : 'figure');
 requestAnimationFrame(() => {
   if (ui.mode === 'figure') figure.fit();
+  if (ui.mode === 'solid') solid.fit();
 });
 
 // デバッグ・動作確認用
-window.p2t = { store, figure, graph, math, output };
+window.p2t = { store, figure, solid, graph, math, output };
