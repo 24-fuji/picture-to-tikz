@@ -63,7 +63,8 @@ function initialState() {
 /** 作図ツールを持つモード (平面図形・立体図形) */
 const DRAW_MODES = ['figure', 'solid'];
 
-const ui = { mode: 'figure', leftWidth: 58, ...(loadJSON(UI_KEY) || {}) };
+// panels: モードごとに右のパネルを開いているか, panelWidth: パネルの幅 (px, 未設定なら CSS の既定)
+const ui = { mode: 'figure', leftWidth: 58, panels: {}, ...(loadJSON(UI_KEY) || {}) };
 const saveUi = () => saveJSON(UI_KEY, ui);
 
 const store = new Store(initialState());
@@ -95,7 +96,10 @@ const figure = new FigureEditor($('#figure-canvas'), store, {
   },
   onToolChange: () => renderToolbar(),
   onStatus: (st) => ui.mode === 'figure' && setStatus(st),
-  onRequestFocus: (kind) => requestAnimationFrame(() => figureInspector.focus(kind)),
+  onRequestFocus: (kind) => {
+    setPanelOpen(true);
+    requestAnimationFrame(() => figureInspector.focus(kind));
+  },
 });
 const figureInspector = new FigureInspector($('#figure-props'), store, figure);
 const layers = new LayersPanel($('#figure-layers'), store, figure);
@@ -108,7 +112,10 @@ const solid = new SolidEditor($('#solid-canvas'), store, {
   },
   onToolChange: () => renderToolbar(),
   onStatus: (st) => ui.mode === 'solid' && setStatus(st),
-  onRequestFocus: (kind) => requestAnimationFrame(() => solidInspector.focus(kind)),
+  onRequestFocus: (kind) => {
+    setPanelOpen(true);
+    requestAnimationFrame(() => solidInspector.focus(kind));
+  },
 });
 const solidInspector = new SolidInspector($('#solid-props'), store, solid);
 const solidLayers = new LayersPanel($('#solid-layers'), store, solid, {
@@ -283,6 +290,7 @@ function setMode(mode) {
   for (const b of document.querySelectorAll('#mode-switch .seg-btn')) b.classList.toggle('active', b.dataset.mode === mode);
   renderToolbar();
   renderSamples();
+  renderPanel();
   if (mode === 'figure') {
     figure.resize();
     figure.status();
@@ -459,6 +467,66 @@ function setupResizer() {
   });
 }
 
+/* ---------------- 右のパネル (プロパティ・グラフの設定・数式の記号) ---------------- */
+
+const PANEL_NAMES = { figure: 'プロパティ', solid: 'プロパティ', graph: 'グラフの設定', math: '数式の記号' };
+
+const panelOpen = () => ui.panels[ui.mode] !== false;
+
+/** パネルの開閉を画面に反映する (開閉はモードごとに覚える) */
+function renderPanel() {
+  const open = panelOpen();
+  $('#left-pane').classList.toggle('panel-closed', !open);
+  $('#inspector').setAttribute('aria-hidden', String(!open));
+  $('#inspector').inert = !open;
+  const name = PANEL_NAMES[ui.mode];
+  const btn = $('#panel-toggle');
+  btn.classList.toggle('open', open);
+  btn.title = open ? `${name}を畳む` : `${name}を表示`;
+  btn.setAttribute('aria-expanded', String(open));
+  btn.replaceChildren(h('span', { class: 'icon', innerHTML: ICONS[open ? 'panelClose' : 'panelOpen'] }), ...(open ? [] : [h('span', null, name)]));
+}
+
+function setPanelOpen(open) {
+  if (panelOpen() === open) return;
+  ui.panels = { ...ui.panels, [ui.mode]: open };
+  saveUi();
+  renderPanel();
+}
+
+/** パネルの幅をドラッグで変える */
+function setupPanel() {
+  const pane = $('#left-pane');
+  const apply = () => {
+    if (ui.panelWidth) pane.style.setProperty('--inspector-w', `${ui.panelWidth}px`);
+  };
+  apply();
+  $('#panel-toggle').addEventListener('click', () => setPanelOpen(!panelOpen()));
+  const bar = $('#inspector-resizer');
+  bar.addEventListener('pointerdown', (e) => {
+    bar.setPointerCapture(e.pointerId);
+    pane.classList.add('resizing');
+    const right = $('#inspector').getBoundingClientRect().right;
+    const move = (ev) => {
+      ui.panelWidth = Math.round(Math.min(560, Math.max(220, right - ev.clientX)));
+      apply();
+    };
+    const up = () => {
+      bar.removeEventListener('pointermove', move);
+      pane.classList.remove('resizing');
+      saveUi();
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up, { once: true });
+  });
+  bar.addEventListener('dblclick', () => {
+    // ダブルクリックで既定の幅に戻す
+    delete ui.panelWidth;
+    pane.style.removeProperty('--inspector-w');
+    saveUi();
+  });
+}
+
 /* ---------------- キーボード ---------------- */
 
 function isTyping(e) {
@@ -521,6 +589,7 @@ document.addEventListener('keyup', (e) => {
 buildHeader();
 buildCanvasControls();
 setupResizer();
+setupPanel();
 setMode(['solid', 'graph', 'math'].includes(ui.mode) ? ui.mode : 'figure');
 requestAnimationFrame(() => {
   if (ui.mode === 'figure') figure.fit();

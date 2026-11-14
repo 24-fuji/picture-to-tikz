@@ -20,7 +20,7 @@
     </header>
 
     <main id="app-main" class="app-main">
-      <section class="left-pane" aria-label="作図">
+      <section id="left-pane" class="left-pane" aria-label="作図">
         <nav id="toolbar" class="toolbar" aria-label="ツール"></nav>
         <div class="stage">
           <div class="canvas-wrap">
@@ -29,6 +29,7 @@
             <div id="graph-canvas" class="canvas-host graph-only"></div>
             <div id="math-canvas" class="canvas-host math-only"></div>
             <div id="canvas-controls" class="canvas-controls draw-only"></div>
+            <button id="panel-toggle" type="button" class="panel-toggle"></button>
           </div>
           <footer class="statusbar">
             <span id="status-hint" class="status-hint"></span>
@@ -36,7 +37,8 @@
             <span id="status-zoom" class="status-zoom"></span>
           </footer>
         </div>
-        <aside class="inspector">
+        <aside id="inspector" class="inspector">
+          <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" title="ドラッグで幅を変更"></div>
           <div class="figure-only inspector-split">
             <div class="inspector-block props-block">
               <h2 class="block-title">プロパティ</h2>

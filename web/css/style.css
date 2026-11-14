@@ -365,11 +365,29 @@ pre {
 }
 
 .left-pane {
+  --inspector-w: 300px;
   display: grid;
-  grid-template-columns: 50px minmax(0, 1fr) 300px;
+  grid-template-columns: 50px minmax(0, 1fr) var(--inspector-w);
   min-width: 0;
   min-height: 0;
   background: var(--panel);
+  transition: grid-template-columns 0.25s ease, grid-template-rows 0.25s ease;
+}
+
+/* 右のパネルを畳んだとき: 列の幅を 0 にし、中身は右へ滑り出る */
+.left-pane.panel-closed {
+  grid-template-columns: 50px minmax(0, 1fr) 0px;
+}
+
+.left-pane.resizing {
+  transition: none;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .left-pane {
+    transition: none;
+  }
 }
 
 /* モードごとの表示 (draw-only は平面図形と立体図形の両方) */
@@ -747,17 +765,71 @@ body[data-mode='math'] .not-math {
 /* ---------------- プロパティ・レイヤー ---------------- */
 
 .inspector {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   border-left: 1px solid var(--border);
   background: var(--panel);
 }
 
+.panel-closed .inspector {
+  border-left-width: 0;
+}
+
+/* 中身は幅を固定して、列の幅が変わる間も折り返さない (左端と一緒に滑る) */
 .inspector > .inspector-block,
 .inspector-split {
   flex: 1;
   min-height: 0;
+  min-width: var(--inspector-w);
+}
+
+.inspector-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+}
+
+.inspector-resizer:hover,
+.resizing .inspector-resizer {
+  background: var(--accent-weak);
+}
+
+/* キャンバス右上のパネル開閉ボタン */
+.panel-toggle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.panel-toggle.open {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+.panel-toggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .inspector-split {
@@ -1549,7 +1621,7 @@ textarea:focus {
     display: none;
   }
   .left-pane {
-    grid-template-columns: 50px minmax(0, 1fr) 260px;
+    --inspector-w: 260px;
   }
 }
 
@@ -1568,10 +1640,21 @@ textarea:focus {
     grid-template-columns: 50px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) 260px;
   }
+  .left-pane.panel-closed {
+    grid-template-columns: 50px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 0px;
+  }
   .inspector {
     grid-column: 1 / -1;
     border-left: 0;
     border-top: 1px solid var(--border);
+  }
+  .inspector > .inspector-block,
+  .inspector-split {
+    min-width: 0;
+  }
+  .inspector-resizer {
+    display: none;
   }
   .header-actions .btn:not(.icon-only) {
     padding: 0 7px;
