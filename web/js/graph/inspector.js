@@ -258,7 +258,6 @@ export class GraphInspector {
         row('x の表示範囲', range('xmin', 'xmax')),
         row('y の表示範囲', range('ymin', 'ymax')),
         row('軸の形', selectField(b, { ...A('lines'), options: [{ value: 'middle', label: '中央で交差 (数学)' }, { value: 'box', label: '枠で囲む' }, { value: 'left', label: '左下 L 字' }] })),
-        row('グリッド', selectField(b, { ...A('grid'), options: [{ value: 'none', label: 'なし' }, { value: 'major', label: '主目盛り' }, { value: 'both', label: '細かく' }] })),
         row('目盛り間隔', h('span', { class: 'xy' }, 'x', textField(b, { ...A('xtick'), placeholder: '自動', className: 'txt short' }), 'y', textField(b, { ...A('ytick'), placeholder: '自動', className: 'txt short' }))),
         row('軸ラベル', h('span', { class: 'xy' }, 'x', textField(b, { ...A('xlabel'), className: 'txt short' }), 'y', textField(b, { ...A('ylabel'), className: 'txt short' }))),
         row('タイトル', textField(b, { ...A('title'), placeholder: '(なし)' })),

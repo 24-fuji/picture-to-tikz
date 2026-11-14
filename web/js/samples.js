@@ -119,7 +119,7 @@ export const GRAPH_SAMPLES = [
     label: '反比例と漸近線',
     build() {
       const doc = createGraphDoc();
-      Object.assign(doc.axis, { xmin: -5, xmax: 5, ymin: -5, ymax: 5, equal: true, legend: 'north east', grid: 'none' });
+      Object.assign(doc.axis, { xmin: -5, xmax: 5, ymin: -5, ymax: 5, equal: true, legend: 'north east' });
       doc.series.push(
         createSeries('function', doc, { expr: '2/x', restrict: true, samples: 201, legend: 'auto', color: 'blue' }),
         createSeries('point', doc, { x: 1, y: 2, label: 'P', drop: true }),
@@ -133,7 +133,7 @@ export const GRAPH_SAMPLES = [
     build() {
       const doc = createGraphDoc();
       Object.assign(doc.axis, {
-        xmin: 0, xmax: 6, ymin: 0, ymax: 30, lines: 'box', grid: 'major', xlabel: '時間 t [s]', ylabel: '距離 d [m]',
+        xmin: 0, xmax: 6, ymin: 0, ymax: 30, lines: 'box', xlabel: '時間 t [s]', ylabel: '距離 d [m]',
         width: 9, height: 6.5, legend: 'north west', origin: false,
       });
       doc.series.push(

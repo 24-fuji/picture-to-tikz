@@ -535,25 +535,9 @@ body[data-mode='math'] .not-math {
   fill: #fff;
 }
 
-.canvas .grid-minor {
-  stroke: #eef0f3;
-  stroke-width: 1;
-}
 
-.canvas .grid-major {
-  stroke: #dde1e7;
-  stroke-width: 1;
-}
 
-.canvas .grid-axis {
-  stroke: #b3bac5;
-  stroke-width: 1.2;
-}
 
-.canvas .tick {
-  fill: #9aa1ab;
-  font: 10px var(--font);
-}
 
 .canvas .tex-label {
   font-family: 'Latin Modern Roman', 'Times New Roman', 'Hiragino Mincho ProN', 'Yu Mincho', serif;
@@ -644,10 +628,6 @@ body[data-mode='math'] .not-math {
   stroke: #e11d48;
 }
 
-.canvas .snap-grid {
-  stroke: rgb(79 70 229 / 45%);
-  r: 3;
-}
 
 /* 図形上の点 / 交点になる位置 */
 .canvas .snap-on {
@@ -702,15 +682,7 @@ body[data-mode='math'] .not-math {
 
 /* グラフのキャンバス */
 
-.graph-canvas .plot-grid-major {
-  stroke: #dcdcdc;
-  stroke-width: 0.8;
-}
 
-.graph-canvas .plot-grid-minor {
-  stroke: #eeeeee;
-  stroke-width: 0.6;
-}
 
 .graph-canvas .axis-line,
 .graph-canvas .axis-arrow {
@@ -1426,8 +1398,6 @@ textarea:focus {
   overflow: auto;
   padding: 18px;
   background: var(--bg);
-  background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 60%, transparent) 1px, transparent 1px);
-  background-size: 14px 14px;
   display: flex;
   align-items: flex-start;
   justify-content: center;

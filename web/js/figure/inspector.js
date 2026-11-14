@@ -137,13 +137,6 @@ export class FigureInspector {
         row('', checkField(b, { get: (st) => st.figure.settings.autoLabel !== false, set: (st, v) => { st.figure.settings.autoLabel = v; }, label: '新しい点に A, B, C… と名前を付ける' })),
       ),
       section(
-        'キャンバス',
-        row('', checkField(b, { ...S('showGrid'), label: 'グリッドを表示' })),
-        row('', checkField(b, { ...S('snap'), label: 'グリッドに吸着' })),
-        row('グリッド間隔', selectField(b, { ...S('gridSize'), options: [0.1, 0.25, 0.5, 1].map((v) => ({ value: v, label: `${v} cm` })), set: (st, v) => { st.figure.settings.gridSize = Number(v); } })),
-        row('', checkField(b, { ...S('showAxes'), label: '座標軸を表示' })),
-      ),
-      section(
         'TikZ 出力',
         row('拡大率 (scale)', numberField(b, { ...S('scale'), step: 0.1, min: 0.1 }), { hint: '図の大きさだけを拡大縮小します (文字の大きさは変わりません)' }),
       ),

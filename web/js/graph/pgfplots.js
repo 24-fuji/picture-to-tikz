@@ -159,7 +159,6 @@ export function generateGraph(doc, { standalone = true, comments = true, digits 
   }
   const title = labelToTeX(ax.title, 'auto');
   if (title) a.push(`title={${title}}`);
-  if (ax.grid && ax.grid !== 'none') a.push(`grid=${ax.grid}`);
   if (parseFloat(ax.xtick) > 0) a.push(`xtick distance=${n(parseFloat(ax.xtick))}`);
   if (parseFloat(ax.ytick) > 0) a.push(`ytick distance=${n(parseFloat(ax.ytick))}`);
   if (ax.equal) a.push('axis equal image');
