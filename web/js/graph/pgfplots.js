@@ -1,7 +1,7 @@
 // グラフモード → pgfplots コード変換 (DOM 非依存)
 
 import { fmt } from '../util.js';
-import { ColorRegistry, labelToTeX, needsUnicodeEngine, needsAmssymb, plainText } from '../tex.js';
+import { ColorRegistry, labelToTeX, needsUnicodeEngine, needsAmssymb, plainText, labelShift, shiftOptions } from '../tex.js';
 import { parseExpr, toPgf, toTeX, exprToLatex } from './expr.js';
 import { SERIES_TYPES, restrictRange, tickStep, axisCrossing } from './model.js';
 
@@ -116,7 +116,7 @@ function seriesToPgf(s, ax, ctx) {
         }
         const c = colors.name(s.color);
         const label = labelToTeX(s.label, 'auto');
-        const tail = label ? ` node[${s.labelPos}] {${label}}` : '';
+        const tail = label ? ` node${opts([s.labelPos, ...shiftOptions(labelShift(s))])} {${label}}` : '';
         const cmd = s.hollow ? `\\draw${opts([c, 'fill=white'])}` : `\\fill${opts(c === 'black' ? [] : [c])}`;
         lines.push(`${cmd} (${n(s.x)},${n(s.y)}) circle[radius=2pt]${tail};`);
         break;
@@ -125,10 +125,10 @@ function seriesToPgf(s, ax, ctx) {
         const o = lineOptions(s, colors);
         const label = labelToTeX(s.label, 'auto');
         if (s.orient === 'v') {
-          const tail = label ? ` node[below right] {${label}}` : '';
+          const tail = label ? ` node${opts(['below right', ...shiftOptions(labelShift(s))])} {${label}}` : '';
           lines.push(`\\draw${opts(o)} (${n(s.value)},${n(ax.ymin)}) -- (${n(s.value)},${n(ax.ymax)})${tail};`);
         } else {
-          const tail = label ? ` node[above left] {${label}}` : '';
+          const tail = label ? ` node${opts(['above left', ...shiftOptions(labelShift(s))])} {${label}}` : '';
           lines.push(`\\draw${opts(o)} (${n(ax.xmin)},${n(s.value)}) -- (${n(ax.xmax)},${n(s.value)})${tail};`);
         }
         break;
@@ -172,22 +172,30 @@ export function generateGraph(doc, { standalone = true, comments = true, digits 
   const yl = labelToTeX(ax.ylabel, 'auto');
   if (xl) a.push(`xlabel={${xl}}`);
   if (yl) a.push(`ylabel={${yl}}`);
+  // 画面でドラッグして動かした軸の名前・タイトル (y 軸の名前は、枠のときは 90° 回っている)
+  const xsh = shiftOptions(labelShift(ax, 'xlabel'));
+  const ysh = shiftOptions(labelShift(ax, 'ylabel'), { rotate: ax.lines === 'middle' ? 0 : 90 });
   if (ax.lines === 'middle') {
     // 軸の名前は矢印の先 (x は右、y は上) に置く
     const cross = axisCrossing(ax);
     const fy = (cross.y - ax.ymin) / (ax.ymax - ax.ymin || 1);
     const fx = (cross.x - ax.xmin) / (ax.xmax - ax.xmin || 1);
-    if (xl) a.push(`xlabel style={at={(axis description cs:1,${fmt(fy, 4)})}, anchor=west}`);
-    if (yl) a.push(`ylabel style={at={(axis description cs:${fmt(fx, 4)},1)}, anchor=south}`);
+    if (xl) a.push(`xlabel style={${[`at={(axis description cs:1,${fmt(fy, 4)})}`, 'anchor=west', ...xsh].join(', ')}}`);
+    if (yl) a.push(`ylabel style={${[`at={(axis description cs:${fmt(fx, 4)},1)}`, 'anchor=south', ...ysh].join(', ')}}`);
+  } else {
+    if (xl && xsh.length) a.push(`xlabel style={${xsh.join(', ')}}`);
+    if (yl && ysh.length) a.push(`ylabel style={${ysh.join(', ')}}`);
   }
   const title = labelToTeX(ax.title, 'auto');
   if (title) a.push(`title={${title}}`);
+  const tsh = shiftOptions(labelShift(ax, 'title'));
+  if (title && tsh.length) a.push(`title style={${tsh.join(', ')}}`);
   if (ax.equal) a.push('axis equal image');
   if (ctx.anyLegend && ax.legend !== 'none') a.push(`legend pos=${ax.legend}`, 'legend cell align=left');
 
   const extra = [];
   if (ax.origin && ax.lines === 'middle' && ax.xmin < 0 && ax.xmax > 0 && ax.ymin < 0 && ax.ymax > 0) {
-    extra.push({ id: null, name: '原点 O', lines: ['\\node[below left] at (0,0) {$O$};'] });
+    extra.push({ id: null, name: '原点 O', lines: [`\\node${opts(['below left', ...shiftOptions(labelShift(ax, 'origin'))])} at (0,0) {$O$};`] });
   }
 
   const all = [...blocks, ...extra];

@@ -5,7 +5,7 @@
 // それを画面に収まる倍率で拡大して描く.
 
 import { s, clamp } from '../util.js';
-import { cssColor, lineWidthPt, DASHES, labelToTeX } from '../tex.js';
+import { cssColor, lineWidthPt, DASHES, labelToTeX, labelShift } from '../tex.js';
 import { renderLabel, arrowTip } from '../figure/render.js';
 import { smoothControls } from '../figure/model.js';
 import { INNER_SEP } from '../labels.js';
@@ -155,10 +155,24 @@ export class GraphEditor {
     };
   }
 
-  /** 文字 (TikZ のノード). at は pt */
-  label(tex, at, pos, { color = '#000', rotate = 0, outerSep = 0.2, depth = null } = {}) {
+  /**
+   * 文字 (TikZ のノード). at は pt.
+   * drag: ドラッグで動かせるラベル { id (系列の id か 'axis'), key }. 動かした量 (labelShift) の分だけずらす
+   */
+  label(tex, at, pos, { color = '#000', rotate = 0, outerSep = 0.2, depth = null, drag = null } = {}) {
     const L = this.L;
-    return renderLabel(tex, this.P(at.x, at.y), pos, FONT_PT * L.ptPx, color, { ptPx: L.ptPx, rotate, outerSep, depth });
+    const owner = drag && (drag.id === 'axis' ? this.doc.axis : this.doc.series.find((x) => x.id === drag.id));
+    const sh = drag ? labelShift(owner, drag.key) : null;
+    const res = renderLabel(tex, this.P(at.x + (sh?.x || 0), at.y + (sh?.y || 0)), pos, FONT_PT * L.ptPx, color, { ptPx: L.ptPx, rotate, outerSep, depth });
+    if (drag && this.labelBoxes) this.labelBoxes.push({ ...drag, b: res.bounds });
+    return res;
+  }
+
+  /** その位置にある、ドラッグで動かせるラベル. 点・データ点の印のすぐ上は点を優先する */
+  labelAt(screen) {
+    const near = (this.hitTargets || []).some((t) => (t.kind === 'point' || t.kind === 'data') && Math.hypot(this.sx(t.x) - screen.x, this.sy(t.y) - screen.y) <= 6);
+    if (near) return null;
+    return [...(this.labelBoxes || [])].reverse().find(({ b }) => screen.x >= b.minX && screen.x <= b.maxX && screen.y >= b.minY && screen.y <= b.maxY) || null;
   }
 
   /**
@@ -230,20 +244,20 @@ export class GraphEditor {
     const ylabel = labelToTeX(ax.ylabel, 'auto');
     if (middle) {
       // 矢印の先: x は右、y は上
-      if (xlabel) items.push(this.label(xlabel, { x: w, y: xAxisY }, 'right'));
-      if (ylabel) items.push(this.label(ylabel, { x: yAxisX, y: h }, 'above'));
+      if (xlabel) items.push(this.label(xlabel, { x: w, y: xAxisY }, 'right', { drag: { id: 'axis', key: 'xlabel' } }));
+      if (ylabel) items.push(this.label(ylabel, { x: yAxisX, y: h }, 'above', { drag: { id: 'axis', key: 'ylabel' } }));
     } else {
       // 目盛りの数字の外側 (pgfplots の ticklabel cs): 数字のノードの外周までの距離
       const sep = 2 * INNER_SEP * FONT_PT + 0.2;
       const xd = shift + sep + Math.max(0, ...xl.map((l) => (l.height + l.depth) / k));
       const yd = shift + sep + Math.max(0, ...yl.map((l) => l.width / k));
-      if (xlabel) items.push(this.label(xlabel, { x: w / 2, y: -xd }, 'below'));
-      if (ylabel) items.push(this.label(ylabel, { x: -yd, y: h / 2 }, 'above', { rotate: 90 }));
+      if (xlabel) items.push(this.label(xlabel, { x: w / 2, y: -xd }, 'below', { drag: { id: 'axis', key: 'xlabel' } }));
+      if (ylabel) items.push(this.label(ylabel, { x: -yd, y: h / 2 }, 'above', { rotate: 90, drag: { id: 'axis', key: 'ylabel' } }));
     }
     const title = labelToTeX(ax.title, 'auto');
-    if (title) items.push(this.label(title, { x: w / 2, y: h + TITLE_SHIFT }, 'above'));
+    if (title) items.push(this.label(title, { x: w / 2, y: h + TITLE_SHIFT }, 'above', { drag: { id: 'axis', key: 'title' } }));
     if (ax.origin && middle && ax.xmin < 0 && ax.xmax > 0 && ax.ymin < 0 && ax.ymax > 0) {
-      items.push(this.label('$O$', { x: X(0), y: Y(0) }, 'below left'));
+      items.push(this.label('$O$', { x: X(0), y: Y(0) }, 'below left', { drag: { id: 'axis', key: 'origin' } }));
     }
     return items;
   }
@@ -303,7 +317,8 @@ export class GraphEditor {
   }
 
   renderNow() {
-    const L = (this.L = this.layout());
+    const L = (this.L = this.op?.kind === 'label' && this.L ? this.L : this.layout());
+    this.labelBoxes = [];
     const svg = this.svg;
     svg.setAttribute('width', L.W);
     svg.setAttribute('height', L.H);
@@ -386,7 +401,7 @@ export class GraphEditor {
         const r = 2 * k;
         overlays.append(s('circle', { cx: c.x, cy: c.y, r, fill: series.hollow ? '#fff' : color, stroke: series.hollow ? color : 'none', 'stroke-width': series.hollow ? 0.4 * k : null }));
         const label = labelToTeX(series.label, 'auto');
-        if (label) overlays.append(this.label(label, { x: (c.x - L.ox) / k, y: (L.oy - c.y) / k }, series.labelPos, { color }).node);
+        if (label) overlays.append(this.label(label, { x: (c.x - L.ox) / k, y: (L.oy - c.y) / k }, series.labelPos, { color, drag: { id: series.id, key: 'main' } }).node);
         if (selected) overlays.append(s('circle', { cx: c.x, cy: c.y, r: 8, class: 'drag-ring' }));
         this.hitTargets.push({ id: series.id, kind: 'point', x: series.x, y: series.y });
         break;
@@ -400,7 +415,7 @@ export class GraphEditor {
         if (label) {
           // パスの最後に置くノード (線の太さを引き継ぐ)
           const at = series.orient === 'v' ? { x: this.sx(v), y: L.top } : { x: L.left + L.pw, y: this.sy(v) };
-          overlays.append(this.label(label, { x: (at.x - L.ox) / k, y: (L.oy - at.y) / k }, series.orient === 'v' ? 'below right' : 'above left', { color: cssColor(series.color), outerSep: lw / 2 }).node);
+          overlays.append(this.label(label, { x: (at.x - L.ox) / k, y: (L.oy - at.y) / k }, series.orient === 'v' ? 'below right' : 'above left', { color: cssColor(series.color), outerSep: lw / 2, drag: { id: series.id, key: 'main' } }).node);
         }
         this.hitTargets.push({ id: series.id, kind: 'line', orient: series.orient, value: v });
         break;
@@ -458,6 +473,16 @@ export class GraphEditor {
     if (e.button !== 0) return;
     this.svg.focus({ preventScroll: true });
     const screen = this.localPoint(e);
+    // ラベル (点の名前・軸の名前など) はドラッグで位置を変える
+    const lab = this.labelAt(screen);
+    if (lab) {
+      if (lab.id !== 'axis' && lab.id !== this.selectedId) this.select(lab.id);
+      const owner = lab.id === 'axis' ? this.doc.axis : this.doc.series.find((x) => x.id === lab.id);
+      const sh = owner?.labelShift?.[lab.key] || { x: 0, y: 0 };
+      this.op = { kind: 'label', id: lab.id, key: lab.key, start: screen, orig: { x: sh.x || 0, y: sh.y || 0 }, moved: false };
+      this.svg.setPointerCapture(e.pointerId);
+      return;
+    }
     const target = this.hit(screen);
     if (target) {
       if (target.id !== this.selectedId) this.select(target.id);
@@ -487,7 +512,22 @@ export class GraphEditor {
     const screen = this.localPoint(e);
     this.hover = this.toData(screen);
     const op = this.op;
-    if (op) {
+    if (op?.kind === 'label') {
+      const dx = screen.x - op.start.x;
+      const dy = screen.y - op.start.y;
+      if (!op.moved && Math.hypot(dx, dy) < 3) return;
+      if (!op.moved) {
+        op.moved = true;
+        this.store.checkpoint();
+      }
+      // 画面の移動量 → pt (0.5pt 刻み、Alt で刻まない)
+      const k = this.L.ptPx;
+      const snap = (v) => (e.altKey ? Math.round(v * 10) / 10 : Math.round(v * 2) / 2);
+      this.store.update((st) => {
+        const owner = op.id === 'axis' ? st.graph.axis : st.graph.series.find((x) => x.id === op.id);
+        if (owner) owner.labelShift = { ...(owner.labelShift || {}), [op.key]: { x: snap(op.orig.x + dx / k), y: snap(op.orig.y - dy / k) } };
+      }, { history: false, reason: 'drag' });
+    } else if (op) {
       const p = this.snapData(this.hover, e);
       this.store.update((st) => {
         const x = st.graph.series.find((y) => y.id === op.id);
@@ -503,7 +543,7 @@ export class GraphEditor {
       }, { history: false, reason: 'drag' });
     } else {
       const t = this.hit(screen);
-      this.svg.style.cursor = t && ['point', 'data', 'line'].includes(t.kind) ? 'move' : t ? 'pointer' : '';
+      this.svg.style.cursor = this.labelAt(screen) || (t && ['point', 'data', 'line'].includes(t.kind)) ? 'move' : t ? 'pointer' : '';
     }
     this.status();
   }
@@ -512,7 +552,10 @@ export class GraphEditor {
     if (this.op) {
       const op = this.op;
       this.op = null;
-      if (op.kind === 'data') {
+      if (op.kind === 'label') {
+        if (op.moved) this.store.emit('drag-end');
+        this.render();
+      } else if (op.kind === 'data') {
         this.store.update((st) => {
           const x = st.graph.series.find((y) => y.id === op.id);
           if (x && x.mode !== 'markers') x.points.sort((a, b) => a.x - b.x);

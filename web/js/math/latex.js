@@ -1,7 +1,7 @@
 // 数式モード → LaTeX 変換 (DOM 非依存)
 
 import { needsUnicodeEngine, unicodeToMath } from '../tex.js';
-import { BLOCK_KINDS, blockName, alignAt } from './model.js';
+import { BLOCK_KINDS, blockName, alignAt, spaceLines } from './model.js';
 
 /** 文章中の数式 ($...$, $$...$$, \(...\), \[...\]) と、エスケープ済みの記号を見つける */
 const SEGMENT = /\\[\\$%&#_{}]|\$\$[\s\S]*?\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g;
@@ -55,6 +55,10 @@ function mathBody(block) {
 export function blockToTeX(block, settings = {}) {
   const content = block.content.replace(/\r\n?/g, '\n');
   if (!content.trim()) return [];
+  if (block.kind === 'space') {
+    const n = spaceLines(content);
+    return n ? [`\\vspace{${n}\\baselineskip}`] : [];
+  }
   if (block.kind === 'text') return textToTeX(content.replace(/^\n+|\s+$/g, ''), settings).split('\n');
   const body = mathBody(block).split('\n');
   if (block.kind === 'align') {
@@ -111,7 +115,8 @@ export function generateMath(doc, { standalone = true, comments = true } = {}) {
     }
     blocks.forEach((b, i) => {
       const prev = blocks[i - 1];
-      if (prev && prev.kind === 'text' && b.kind === 'text') out.push('');
+      // 文章どうし、余白の前後は段落を分ける
+      if (prev && ((prev.kind === 'text' && b.kind === 'text') || prev.kind === 'space' || b.kind === 'space')) out.push('');
       const start = out.length + 1;
       if (withComments) out.push(`${indent}% ${b.name.replace(/\s+/g, ' ')}`);
       out.push(...b.lines.map((l) => (l ? `${indent}${l}` : l)));

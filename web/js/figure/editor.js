@@ -237,7 +237,7 @@ export class FigureEditor {
         boxes.map((b) => {
           const p1 = this.view.toWorld({ x: b.x, y: b.y + b.h });
           const p2 = this.view.toWorld({ x: b.x + b.w, y: b.y });
-          return { minX: p1.x, minY: p1.y, maxX: p2.x, maxY: p2.y };
+          return { minX: p1.x, minY: p1.y, maxX: p2.x, maxY: p2.y, key: b.key };
         }),
       );
     }
@@ -465,6 +465,22 @@ export class FigureEditor {
       if (obj) return { kind: 'obj', id: obj.id, type: obj.type };
     }
     if (kinds.includes('point')) return { kind: 'point', cand: this.pointCandidate(world, e) };
+    return null;
+  }
+
+  /**
+   * その位置にある、ドラッグで動かせるラベル { el, key }. 点のすぐ上 (点の印) は点を優先する
+   */
+  labelAt(world, screen) {
+    const pt = this.pointAt(world);
+    if (pt && dist(this.view.toScreen(this.geo.get(pt.id)), screen) <= 6) return null;
+    const els = this.doc.elements;
+    for (let i = els.length - 1; i >= 0; i--) {
+      const el = els[i];
+      if (!el.visible || el.locked) continue;
+      const b = (this.labelBoxes.get(el.id) || []).find((x) => x.key && world.x >= x.minX && world.x <= x.maxX && world.y >= x.minY && world.y <= x.maxY);
+      if (b) return { el, key: b.key };
+    }
     return null;
   }
 
@@ -776,6 +792,14 @@ export class FigureEditor {
       this.op = { kind: 'handle', ...handle };
       return;
     }
+    // ラベル (点の名前・辺の長さなど) はドラッグで位置を変える
+    const lab = !(e.shiftKey || e.ctrlKey || e.metaKey) && this.labelAt(world, screen);
+    if (lab) {
+      if (!this.selection.has(lab.el.id)) this.setSelection([lab.el.id]);
+      const sh = lab.el.labelShift?.[lab.key] || { x: 0, y: 0 };
+      this.op = { kind: 'label', id: lab.el.id, key: lab.key, start: screen, orig: { x: sh.x || 0, y: sh.y || 0 }, moved: false };
+      return;
+    }
     const el = this.hit(world);
     if (!el) {
       if (!(e.shiftKey || e.ctrlKey || e.metaKey)) this.setSelection([]);
@@ -843,6 +867,22 @@ export class FigureEditor {
         const pr = project(this.geo.get(el.def.obj), world);
         if (pr) el.def.t = pr.t;
       }, { history: false, reason: 'drag' });
+    } else if (op?.kind === 'label') {
+      const dx = screen.x - op.start.x;
+      const dy = screen.y - op.start.y;
+      if (!op.moved && Math.hypot(dx, dy) < 3) return;
+      if (!op.moved) {
+        op.moved = true;
+        this.store.checkpoint();
+      }
+      // 画面の移動量 → pt (0.5pt 刻み、Alt で刻まない)
+      const k = this.view.ptPx;
+      const snap = (v) => (e.altKey ? Math.round(v * 10) / 10 : Math.round(v * 2) / 2);
+      this.store.update((st) => {
+        const el = st.figure.elements.find((x) => x.id === op.id);
+        if (!el) return;
+        el.labelShift = { ...(el.labelShift || {}), [op.key]: { x: snap(op.orig.x + dx / k), y: snap(op.orig.y - dy / k) } };
+      }, { history: false, reason: 'drag' });
     } else if (op?.kind === 'move') {
       const dx = world.x - op.start.x;
       const dy = world.y - op.start.y;
@@ -877,10 +917,11 @@ export class FigureEditor {
     } else if (this.tool !== 'select') {
       this.hover(world, e);
     } else {
-      const el = this.hit(world);
+      const lab = this.labelAt(world, screen);
+      const el = lab?.el || this.hit(world);
       this.hoverId = el?.id || null;
       this.snapMark = null;
-      const draggable = el && !el.locked && (el.type !== 'point' || el.def.kind === 'free' || el.def.kind === 'on');
+      const draggable = lab || (el && !el.locked && (el.type !== 'point' || el.def.kind === 'free' || el.def.kind === 'on'));
       this.svg.style.cursor = this.hitHandle(screen) ? 'crosshair' : draggable ? 'move' : el ? 'pointer' : '';
     }
     this.render();

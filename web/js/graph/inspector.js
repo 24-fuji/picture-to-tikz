@@ -222,6 +222,7 @@ export class GraphInspector {
         rows.push(row('ラベル', mathTextField(b, { ...f('label'), placeholder: '例: P、(1, -2)、極小' })));
         rows.push(row('', button('座標をラベルに', () => b.set((st) => { const x = S(st); x.label = `(${+x.x.toFixed(3)}, ${+x.y.toFixed(3)})`; }))));
         rows.push(row('位置', selectField(b, { ...f('labelPos'), options: POSITIONS })));
+        rows.push(row('', button('ラベルを元の位置に戻す', () => b.set((st) => { const x = S(st); if (x) delete x.labelShift; })), { hint: 'ラベルはグラフ上でドラッグして動かせます' }));
         rows.push(row('', checkField(b, { ...f('drop'), label: '軸への点線 (補助線)' })));
         rows.push(row('', checkField(b, { ...f('hollow'), label: '白抜き (○)' })));
         rows.push(row('色', colorField(b, f('color'))));
@@ -230,6 +231,7 @@ export class GraphInspector {
         rows.push(row('向き', selectField(b, { ...f('orient'), options: [{ value: 'v', label: '縦 (x = a)' }, { value: 'h', label: '横 (y = b)' }] })));
         rows.push(row('値', numberField(b, { ...f('value'), step: 0.1 })));
         rows.push(row('ラベル', mathTextField(b, { ...f('label'), placeholder: '例: x = 1' })));
+        rows.push(row('', button('ラベルを元の位置に戻す', () => b.set((st) => { const x = S(st); if (x) delete x.labelShift; })), { hint: 'ラベルはグラフ上でドラッグして動かせます' }));
         rows.push(...styleRows());
         break;
       default:
@@ -257,6 +259,7 @@ export class GraphInspector {
         row('y 軸の名前', mathTextField(b, { ...A('ylabel'), placeholder: '例: y' })),
         row('タイトル', mathTextField(b, { ...A('title'), placeholder: '(なし)' })),
         row('', checkField(b, { ...A('origin'), label: '原点に O を書く' })),
+        row('', button('軸の名前などを元の位置に戻す', () => b.set((st) => { delete st.graph.axis.labelShift; })), { hint: '軸の名前・タイトル・O はグラフ上でドラッグして動かせます' }),
       ),
       section(
         '大きさ・凡例',

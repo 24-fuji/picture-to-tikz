@@ -460,3 +460,30 @@ const AMSSYMB = /\\(leqq|geqq|fallingdotseq|backsim|therefore|because|mathbb|var
 
 /** 出力に amssymb の記号が入っているか (入っていればプリアンブルで読み込む) */
 export const needsAmssymb = (source) => AMSSYMB.test(source.replace(/(^|[^\\])%.*$/gm, '$1'));
+
+/* ---------------- ラベルを動かした量 ---------------- */
+
+/**
+ * 画面でドラッグして動かしたラベルの量 (pt, 右・上が正). el.labelShift[key] に入れる.
+ * key は 'main' (要素のラベル) や 'e0' (多角形の 1 本目の辺のラベル) など
+ */
+export const labelShift = (obj, key = 'main') => {
+  const v = obj?.labelShift?.[key];
+  return v && (v.x || v.y) ? v : null;
+};
+
+/**
+ * 動かした量を TikZ のノードのオプション (xshift, yshift) にする.
+ * rotate: ノードを回した角度 (度). 回したあとの向きで書く (ノードのずらしは回転のあとに効くため)
+ */
+export function shiftOptions(shift, { rotate = 0 } = {}) {
+  if (!shift) return [];
+  const t = (rotate * Math.PI) / 180;
+  const x = shift.x * Math.cos(t) + shift.y * Math.sin(t);
+  const y = -shift.x * Math.sin(t) + shift.y * Math.cos(t);
+  const r = (v) => Math.round(v * 10) / 10;
+  const o = [];
+  if (r(x)) o.push(`xshift=${r(x)}pt`);
+  if (r(y)) o.push(`yshift=${r(y)}pt`);
+  return o;
+}

@@ -577,3 +577,56 @@ test('画面のラベル: 文字と数式に分け、MathLive では TeX と同�
   assert.equal(forMathLive('\\overrightarrow{AB}'), '\\vec{AB}');
   assert.equal(forMathLive('(x+1)^2 + \\left(y\\right)^2'), '(x+1)\\vphantom{x}^2 + \\left(y\\right)^2');
 });
+
+/* ---------------- ラベルのドラッグ・サンプル ---------------- */
+
+import { shiftOptions } from '../web/js/tex.js';
+import { FIGURE_SAMPLES, GRAPH_SAMPLES as GS2, SOLID_SAMPLES as SS2, MATH_SAMPLES } from '../web/js/samples.js';
+
+test('ラベルを動かした量は xshift / yshift で出力する (回したノードは回したあとの向き)', () => {
+  assert.deepEqual(shiftOptions({ x: 3, y: -2.5 }), ['xshift=3pt', 'yshift=-2.5pt']);
+  assert.deepEqual(shiftOptions({ x: 0, y: 4 }), ['yshift=4pt']);
+  assert.deepEqual(shiftOptions(null), []);
+  assert.deepEqual(shiftOptions({ x: 10, y: -4 }, { rotate: 90 }), ['xshift=-4pt', 'yshift=-10pt']);
+
+  // 平面図形: 点・多角形の辺・角
+  const doc = createFigureDoc();
+  doc.settings.scale = 0.6; // 拡大率に関係なく pt のまま
+  const A = freePoint(0, 0, { label: 'A', labelShift: { main: { x: -8, y: 12 } } });
+  const B = freePoint(4, 0, { label: 'B' });
+  const C = freePoint(1, 3, { label: 'C' });
+  doc.elements.push(A, B, C);
+  doc.elements.push(createElement('polygon', { points: [A.id, B.id, C.id], edgeLabels: ['a', '', ''], labelShift: { e0: { x: 0, y: -10 } } }));
+  const code = generateFigure(doc).code;
+  assert.ok(code.includes('node[below, xshift=-8pt, yshift=12pt] {$A$}') || /xshift=-8pt, yshift=12pt[^\n]*\{\$A\$\}/.test(code), code);
+  assert.ok(/node\[[^\]]*yshift=-10pt\] \{\$a\$\}/.test(code), code);
+
+  // グラフ: 点のラベル・軸の名前 (枠のときの y 軸の名前は 90° 回っている)
+  const g = createGraphDoc();
+  g.axis.lines = 'box';
+  g.axis.labelShift = { xlabel: { x: 5, y: 0 }, ylabel: { x: 10, y: -4 }, title: { x: 0, y: 3 } };
+  g.axis.title = 'T';
+  g.series.push(createSeries('point', g, { x: 1, y: 1, label: 'P', labelShift: { main: { x: 2, y: 2 } } }));
+  const gc = generateGraph(g).code;
+  assert.ok(gc.includes('xlabel style={xshift=5pt}'), gc);
+  assert.ok(gc.includes('ylabel style={xshift=-4pt, yshift=-10pt}'), gc);
+  assert.ok(gc.includes('title style={yshift=3pt}'), gc);
+  assert.ok(gc.includes('node[above right, xshift=2pt, yshift=2pt] {$P$}'), gc);
+
+  // 立体図形
+  const sd = SS2[0].build();
+  const pt = sd.elements.find((e) => e.type === 'point' && e.label);
+  pt.labelShift = { main: { x: 1, y: 2 } };
+  assert.ok(generateSolid(sd).code.includes('xshift=1pt, yshift=2pt'));
+});
+
+test('サンプル: 数学と関係のないものはなく、数式モードには高校の問題がある', () => {
+  const labels = [...FIGURE_SAMPLES, ...GS2, ...SS2].map((s) => s.label).join(' ');
+  assert.ok(!/処理の流れ|実験データ/.test(labels));
+  const m = MATH_SAMPLES[0].build();
+  const tex = generateMath(m).code;
+  assert.ok(tex.includes('f(x)=\\sin^3x+\\cos^3x+4\\sin x\\cos x'));
+  assert.ok(tex.includes('(iv)'));
+  assert.ok(tex.includes('\\vspace{3\\baselineskip}'));
+  assert.ok(tex.includes('\\usepackage{luatexja}'));
+});

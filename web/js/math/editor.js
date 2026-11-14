@@ -5,7 +5,7 @@ import { h } from '../util.js';
 import { section } from '../forms.js';
 import { FONT_SIZE_OPTIONS } from '../tex.js';
 import { ICONS } from '../icons.js';
-import { BLOCK_KINDS, WIDTHS, SYMBOL_GROUPS, createBlock, blockName, alignLines } from './model.js';
+import { BLOCK_KINDS, WIDTHS, SYMBOL_GROUPS, createBlock, blockName, alignLines, spaceLines } from './model.js';
 import { stripMathDelimiters } from './latex.js';
 import { loadMathLive, mathField, focusField, RichText, LATEX, INSERT_OPTS } from '../richtext.js';
 
@@ -161,7 +161,7 @@ export class MathEditor {
     );
     const title = h('span', { class: 'math-title' }, blockName(b, i));
     const iconBtn = (label, text, fn, disabled = false) => h('button', { type: 'button', class: 'icon-btn', title: label, 'aria-label': label, disabled, onclick: fn }, text);
-    const view = b.kind === 'text' ? this.textView(b) : b.kind === 'align' ? this.alignView(b) : this.fieldView(b);
+    const view = b.kind === 'text' ? this.textView(b) : b.kind === 'align' ? this.alignView(b) : b.kind === 'space' ? this.spaceView(b) : this.fieldView(b);
     const card = h(
       'div',
       { class: `math-card${this.selectedId === b.id ? ' selected' : ''}`, dataset: { id: b.id } },
@@ -269,6 +269,28 @@ export class MathEditor {
       read: () => fields().map((mf) => mf.getValue(LATEX).trim()).join('\n'),
       show(content) {
         show(content);
+        this.shown = content;
+      },
+    };
+  }
+
+  /** 余白: 行数を決めると、その高さの空きを入れる (解答欄など) */
+  spaceView(b) {
+    const input = h('input', { type: 'number', class: 'num', min: 0.5, max: 40, step: 0.5, value: spaceLines(b.content) || 3, 'aria-label': '余白の行数' });
+    const area = h('div', { class: 'math-space' });
+    const fit = () => (area.style.height = `${(spaceLines(input.value) || 0) * 1.5}em`);
+    input.addEventListener('input', () => {
+      fit();
+      this.commit(b.id);
+    });
+    fit();
+    return {
+      body: h('div', { class: 'math-space-wrap' }, h('label', { class: 'math-space-row' }, input, ' 行分の空き'), area),
+      focus: () => input.focus(),
+      read: () => String(spaceLines(input.value) || ''),
+      show(content) {
+        input.value = spaceLines(content) || 3;
+        fit();
         this.shown = content;
       },
     };

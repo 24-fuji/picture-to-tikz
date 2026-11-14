@@ -161,6 +161,10 @@ export class SolidInspector extends FigureInspector {
         break;
       default:
     }
+    // ラベルは作図エリアでドラッグして動かせる. 動かしたものを元の位置に戻す
+    if (['point', 'segment', 'angle'].includes(el.type)) {
+      label.push(row('', button('ラベルを元の位置に戻す', () => b.set((st) => { const e = E(st); if (e) delete e.labelShift; })), { hint: 'ラベルは作図エリアでドラッグして動かせます' }));
+    }
     if (isSolid(el) && el.type !== 'sphere') geo.push(...this.vertexRows(el));
     if (geo.length) parts.push(section('形', ...geo));
     if (label.length) parts.push(section(el.type === 'text' ? '文字・数式' : 'ラベル (数字・記号)', ...label));

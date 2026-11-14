@@ -4,7 +4,7 @@
 // 見えない辺は buildScene の判定どおり破線 (または省略) にする.
 
 import { fmt } from '../util.js';
-import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine, needsAmssymb } from '../tex.js';
+import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine, needsAmssymb, labelShift, shiftOptions } from '../tex.js';
 import { resolveSolid, camera, buildScene, displayName, add, sub, mul } from './model.js';
 
 const opts = (list) => (list.length ? `[${list.join(', ')}]` : '');
@@ -182,13 +182,14 @@ function elementToTikz(el, item, g, ctx, hiddenMode) {
     case 'point': {
       const label = labelToTeX(el.label, el.labelMode);
       const ref = ctx.ref(el.id, g);
-      if (el.dot) lines.push(`\\fill${opts(color)} ${ref} circle[radius=${fmt(el.size, 1)}pt]${label ? ` node${opts([item.label])} {${label}}` : ''};`);
-      else if (label) lines.push(`\\node${opts([item.label, ...color])} at ${ref} {${label}};`);
+      const sh = shiftOptions(labelShift(el));
+      if (el.dot) lines.push(`\\fill${opts(color)} ${ref} circle[radius=${fmt(el.size, 1)}pt]${label ? ` node${opts([item.label, ...sh])} {${label}}` : ''};`);
+      else if (label) lines.push(`\\node${opts([item.label, ...sh, ...color])} at ${ref} {${label}};`);
       break;
     }
     case 'segment': {
       const label = labelToTeX(el.label, el.labelMode);
-      if (label) lines.push(`\\node${opts([item.label, ...color])} at ${ctx.c(mul(add(g.p1, g.p2), 0.5))} {${label}};`);
+      if (label) lines.push(`\\node${opts([item.label, ...shiftOptions(labelShift(el)), ...color])} at ${ctx.c(mul(add(g.p1, g.p2), 0.5))} {${label}};`);
       break;
     }
     case 'angle': {
@@ -196,7 +197,7 @@ function elementToTikz(el, item, g, ctx, hiddenMode) {
       const m = item.angle;
       if (!m) break;
       const label = labelToTeX(el.label, el.labelMode);
-      if (label) lines.push(`\\node${opts(color)} at ${ctx.c(m.right ? add(m.pts[1], mul(sub(m.pts[1], g.o), 0.6)) : m.labelAt)} {${label}};`);
+      if (label) lines.push(`\\node${opts([...shiftOptions(labelShift(el)), ...color])} at ${ctx.c(m.right ? add(m.pts[1], mul(sub(m.pts[1], g.o), 0.6)) : m.labelAt)} {${label}};`);
       break;
     }
     case 'text': {
