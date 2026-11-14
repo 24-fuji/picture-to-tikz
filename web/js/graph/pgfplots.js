@@ -3,7 +3,7 @@
 import { fmt } from '../util.js';
 import { ColorRegistry, labelToTeX, needsUnicodeEngine, needsAmssymb, plainText, labelShift, shiftOptions } from '../tex.js';
 import { parseExpr, toPgf, toTeX, exprToLatex } from './expr.js';
-import { SERIES_TYPES, restrictRange, tickStep, axisCrossing } from './model.js';
+import { SERIES_TYPES, restrictRange, axisCrossing } from './model.js';
 
 const opts = (list) => (list.length ? `[${list.join(', ')}]` : '');
 
@@ -161,15 +161,13 @@ export function generateGraph(doc, { standalone = true, comments = true, digits 
   const blocks = visible.map((s) => ({ id: s.id, name: `${SERIES_TYPES[s.type].short}: ${seriesSummary(s)}`, lines: seriesToPgf(s, ax, ctx) }));
 
   // 画面と同じになるよう、置き方に関わるものはすべて書く:
-  // 軸の枠の大きさ (scale only axis)、目盛り間隔、目盛りの数字の書き方、軸の名前の位置
+  // 軸の枠の大きさ (scale only axis)、目盛りなし、軸の名前の位置
   const a = [];
   a.push('scale only axis', `width=${n(ax.width)}cm, height=${n(ax.height)}cm`);
   if (ax.lines && ax.lines !== 'box') a.push(`axis lines=${ax.lines}`);
   a.push(`xmin=${n(ax.xmin)}, xmax=${n(ax.xmax)}`, `ymin=${n(ax.ymin)}, ymax=${n(ax.ymax)}`);
-  // 目盛りの線は描かない (数字は書く)
-  a.push('major tick length=0pt');
-  a.push(`xtick distance=${n(tickStep(ax, 'x'))}, ytick distance=${n(tickStep(ax, 'y'))}`);
-  a.push('scaled ticks=false, tick label style={/pgf/number format/fixed, /pgf/number format/precision=4, /pgf/number format/1000 sep={}}');
+  // 軸には目盛りの線も数字も付けない
+  a.push('ticks=none');
   const xl = labelToTeX(ax.xlabel, 'auto');
   const yl = labelToTeX(ax.ylabel, 'auto');
   if (xl) a.push(`xlabel={${xl}}`);
