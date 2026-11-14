@@ -2,11 +2,11 @@
 
 import { h } from '../util.js';
 import { Binder, row, section, numberField, textField, selectField, checkField, rangeField, colorField, button } from '../forms.js';
+import { mathTextField, exprField } from '../mathfields.js';
 import { LINE_WIDTHS, DASHES, POSITIONS, cssColor } from '../tex.js';
 import { ICONS } from '../icons.js';
 import { SERIES_TYPES, MARKS, createSeries } from './model.js';
-import { analyze, toPgf } from './expr.js';
-import { seriesSummary, legendText } from './pgfplots.js';
+import { seriesDisplay } from './pgfplots.js';
 
 export class GraphInspector {
   constructor(container, store, editor) {
@@ -59,7 +59,7 @@ export class GraphInspector {
       const summary = h('span', { class: 'layer-name' });
       b.add(summary, () => {
         const cur = this.store.state.graph.series.find((x) => x.id === sr.id);
-        if (cur) summary.textContent = seriesSummary(cur);
+        if (cur) summary.textContent = seriesDisplay(cur);
       });
       const dot = h('span', { class: 'color-dot' });
       b.add(dot, () => {
@@ -154,26 +154,20 @@ export class GraphInspector {
     const rows = [];
     const title = h('div', { class: 'el-header' }, h('span', { class: 'icon', innerHTML: ICONS[SERIES_TYPES[sel.type].icon] }), h('strong', null, SERIES_TYPES[sel.type].label));
 
-    const exprRow = (key, label, vars) => {
-      const input = textField(b, { ...f(key), placeholder: vars[0] === 't' ? '例: cos(t)' : '例: x^2 - 2x + 1, sin(x), 1/x', className: 'txt mono' });
-      const msg = h('div', { class: 'expr-msg' });
-      b.add(msg, () => {
-        const src = S(b.store.state)?.[key] ?? '';
-        const r = analyze(src, vars);
-        msg.classList.toggle('error', !r.ok);
-        msg.replaceChildren(r.ok ? h('span', null, 'pgfplots: ', h('code', null, toPgf(r.ast))) : h('span', null, `⚠ ${r.error}`));
-      });
-      return [row(label, input), h('div', { class: 'row' }, h('span', { class: 'row-label' }), h('span', { class: 'row-control' }, msg))];
-    };
+    // 式は見たまま入力する (分数・ルート・べき乗など). x^2 や / と打っても形になる
+    const exprRow = (key, label, vars) => [row(label, exprField(b, { ...f(key), vars }))];
 
+    /** 凡例: 式から自動 / なし / 自分で書く (文字と数式) */
     const legendRow = (auto) => {
-      const input = textField(b, { ...f('legend'), placeholder: auto ? 'auto で式から自動生成 / 空で凡例なし' : '空欄で凡例なし' });
-      const preview = h('code', { class: 'tex-preview' });
-      b.add(preview, () => {
-        const x = S(b.store.state);
-        preview.textContent = x ? legendText(x) || '(凡例なし)' : '';
-      });
-      return [row('凡例', input), row('', preview)];
+      const kinds = [...(auto ? [{ value: 'auto', label: '式から自動で付ける' }] : []), { value: 'none', label: 'なし' }, { value: 'custom', label: '自分で書く' }];
+      const kindOf = (x) => (x.legend === 'auto' ? 'auto' : x.legend ? 'custom' : 'none');
+      const rows = [row('凡例', selectField(b, {
+        get: (st) => kindOf(S(st)),
+        set: (st, v) => { S(st).legend = v === 'auto' ? 'auto' : v === 'none' ? '' : (kindOf(S(st)) === 'custom' ? S(st).legend : ' '); },
+        options: kinds,
+      }))];
+      if (kindOf(sel) === 'custom') rows.push(row('', mathTextField(b, { get: (st) => S(st).legend.trim(), set: (st, v) => { S(st).legend = v || ' '; }, placeholder: '例: 測定値 (数式は右の Σ)' })));
+      return rows;
     };
 
     const styleRows = ({ dash = true, width = true } = {}) => [
@@ -186,20 +180,20 @@ export class GraphInspector {
       case 'function':
         rows.push(...exprRow('expr', 'y =', ['x']));
         rows.push(row('x の範囲', h('span', { class: 'xy' }, nullableNum('from', '左端'), '〜', nullableNum('to', '右端')), { hint: '空欄は表示範囲いっぱい' }));
-        rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 }), { hint: 'samples: 多いほどなめらか' }));
+        rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 }), { hint: '多いほどなめらか' }));
         rows.push(row('', checkField(b, { ...f('restrict'), label: '表示範囲外で線を切る (1/x, tan x など)' })));
         rows.push(...legendRow(true), ...styleRows());
         break;
       case 'parametric':
         rows.push(...exprRow('xexpr', 'x(t) =', ['t']), ...exprRow('yexpr', 'y(t) =', ['t']));
-        rows.push(row('t の範囲', h('span', { class: 'xy' }, textField(b, { ...f('tmin'), className: 'txt short mono' }), '〜', textField(b, { ...f('tmax'), className: 'txt short mono' })), { hint: '2pi のような式も可' }));
+        rows.push(row('t の範囲', h('span', { class: 'xy' }, exprField(b, { ...f('tmin'), vars: [] }), '〜', exprField(b, { ...f('tmax'), vars: [] })), { hint: '2π のような式も書けます' }));
         rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 })));
         rows.push(...legendRow(false), ...styleRows());
         break;
       case 'data': {
         rows.push(row('表示', selectField(b, { ...f('mode'), options: [{ value: 'both', label: '線 + 点' }, { value: 'markers', label: '点のみ' }, { value: 'lines', label: '線のみ' }] })));
         if (sel.mode !== 'lines') rows.push(row('マーカー', selectField(b, { ...f('mark'), options: MARKS })));
-        if (sel.mode !== 'markers') rows.push(row('', checkField(b, { ...f('smooth'), label: 'なめらかに結ぶ (smooth)' })));
+        if (sel.mode !== 'markers') rows.push(row('', checkField(b, { ...f('smooth'), label: 'なめらかに結ぶ' })));
         const ta = h('textarea', { class: 'txt mono data-area', rows: 6, spellcheck: false, placeholder: '1 行に 1 点: x, y' });
         ta.addEventListener('input', () => {
           const pts = ta.value
@@ -221,11 +215,11 @@ export class GraphInspector {
         rows.push(row('x の範囲', h('span', { class: 'xy' }, numberField(b, { ...f('from'), step: 0.1 }), '〜', numberField(b, { ...f('to'), step: 0.1 }))));
         rows.push(row('色', colorField(b, f('color'))));
         rows.push(row('不透明度', rangeField(b, { ...f('opacity'), min: 0.05, max: 1, step: 0.05, format: (v) => v.toFixed(2) })));
-        rows.push(h('p', { class: 'muted' }, 'y = f(x) と x 軸の間を塗ります (\\closedcycle)'));
+        rows.push(h('p', { class: 'muted' }, 'グラフと x 軸の間を塗ります'));
         break;
       case 'point':
         rows.push(row('座標', h('span', { class: 'xy' }, 'x', numberField(b, { ...f('x'), step: 0.1 }), 'y', numberField(b, { ...f('y'), step: 0.1 }))));
-        rows.push(row('ラベル', textField(b, { ...f('label'), placeholder: '例: P, (1, 2), 極小' })));
+        rows.push(row('ラベル', mathTextField(b, { ...f('label'), placeholder: '例: P、(1, -2)、極小' })));
         rows.push(row('', button('座標をラベルに', () => b.set((st) => { const x = S(st); x.label = `(${+x.x.toFixed(3)}, ${+x.y.toFixed(3)})`; }))));
         rows.push(row('位置', selectField(b, { ...f('labelPos'), options: POSITIONS })));
         rows.push(row('', checkField(b, { ...f('drop'), label: '軸への点線 (補助線)' })));
@@ -235,7 +229,7 @@ export class GraphInspector {
       case 'line':
         rows.push(row('向き', selectField(b, { ...f('orient'), options: [{ value: 'v', label: '縦 (x = a)' }, { value: 'h', label: '横 (y = b)' }] })));
         rows.push(row('値', numberField(b, { ...f('value'), step: 0.1 })));
-        rows.push(row('ラベル', textField(b, { ...f('label'), placeholder: '例: x = 1' })));
+        rows.push(row('ラベル', mathTextField(b, { ...f('label'), placeholder: '例: x = 1' })));
         rows.push(...styleRows());
         break;
       default:
@@ -259,8 +253,9 @@ export class GraphInspector {
         row('y の表示範囲', range('ymin', 'ymax')),
         row('軸の形', selectField(b, { ...A('lines'), options: [{ value: 'middle', label: '中央で交差 (数学)' }, { value: 'box', label: '枠で囲む' }, { value: 'left', label: '左下 L 字' }] })),
         row('目盛り間隔', h('span', { class: 'xy' }, 'x', textField(b, { ...A('xtick'), placeholder: '自動', className: 'txt short' }), 'y', textField(b, { ...A('ytick'), placeholder: '自動', className: 'txt short' }))),
-        row('軸ラベル', h('span', { class: 'xy' }, 'x', textField(b, { ...A('xlabel'), className: 'txt short' }), 'y', textField(b, { ...A('ylabel'), className: 'txt short' }))),
-        row('タイトル', textField(b, { ...A('title'), placeholder: '(なし)' })),
+        row('x 軸の名前', mathTextField(b, { ...A('xlabel'), placeholder: '例: x、時間 t [s]' })),
+        row('y 軸の名前', mathTextField(b, { ...A('ylabel'), placeholder: '例: y' })),
+        row('タイトル', mathTextField(b, { ...A('title'), placeholder: '(なし)' })),
         row('', checkField(b, { ...A('origin'), label: '原点に O を書く' })),
       ),
       section(

@@ -39,6 +39,18 @@ function toolTable(tools, groups) {
   );
 }
 
+/** ラベル・文字の欄の書き方 (平面図形・立体図形・グラフで共通) */
+const labelTopic = () =>
+  topic(
+    '名前・ラベル・文字の書き方',
+    false,
+    list(
+      '文字や数字はそのまま入力します。A や 60° のような短いものは自動で数式の書体 (斜体など) になります',
+      ['分数・ルート・上付き文字などは、欄の右の Σ ボタン (', kbd('Alt+='), ') で数式の枠を入れ、その中に見たまま書きます。枠の中にいる間は、画面の下に記号のキーボードが出ます'],
+      ['数式の枠の中では、', kbd('/'), ' で分数、', kbd('^'), ' で上付き、theta と打つと θ、sqrt と打つと √ になります。矢印キーで枠の外に出ます'],
+    ),
+  );
+
 const common = () =>
   topic(
     'コードの出力・保存',
@@ -65,6 +77,7 @@ const CONTENT = {
       ),
     ),
     topic('ツール', false, h('p', { class: 'muted' }, 'ツールボタンを押すと、同じまとまりのほかのツールを選べます。キーでも切り替えられます'), toolTable(TOOLS, TOOL_GROUPS)),
+    labelTopic(),
     topic(
       'キャンバスの操作',
       false,
@@ -89,6 +102,7 @@ const CONTENT = {
       ),
     ),
     topic('ツール', false, h('p', { class: 'muted' }, 'ツールボタンを押すと、同じまとまりのほかのツールを選べます。キーでも切り替えられます'), toolTable(SOLID_TOOLS, SOLID_TOOL_GROUPS)),
+    labelTopic(),
     topic(
       '視点と移動',
       false,
@@ -116,12 +130,13 @@ const CONTENT = {
       '式の書き方',
       false,
       list(
-        [code('2x^2 - 3x + 1'), ' 掛け算の * は省略できます'],
-        [code('sin(x)'), ' はラジアン。pgfplots 用に ', code('sin(deg(x))'), ' へ自動で変換します'],
-        [code('sqrt, abs, exp, ln, log10, pi, e'), ' などが使えます'],
-        [code('|x|'), ' は絶対値、', code('e^x'), ' は指数関数'],
+        '式の欄は見たまま入力します。欄をクリックすると、画面の下に記号のキーボードが出ます',
+        ['分数は ', kbd('/'), '、累乗は ', kbd('^'), '、ルートは sqrt と打つか、キーボードのボタンで入れます。掛け算の記号はいりません (2x と書けます)'],
+        'sin・cos・tan・log・ln、π (pi と打つ)、絶対値 | | などが使えます。三角関数の角度はラジアンです',
+        '書けない形のときは、欄の下に理由が出ます',
       ),
     ),
+    labelTopic(),
     common(),
   ],
   math: () => [

@@ -2,7 +2,7 @@
 
 import { h, fmt } from '../util.js';
 import { row, section, numberField, textField, selectField, checkField, rangeField, button } from '../forms.js';
-import { POSITIONS, FONT_SIZES } from '../tex.js';
+import { POSITIONS, FONT_SIZE_OPTIONS } from '../tex.js';
 import { FigureInspector, categoryChip } from '../figure/inspector.js';
 import { typeLabel, displayName, category, resolveSolid, solidVertexIds, nextLabel, isSolid, dist3 } from './model.js';
 
@@ -157,7 +157,7 @@ export class SolidInspector extends FigureInspector {
         break;
       case 'text':
         label.push(...this.labelRows(f, 'text', 'mode', { title: '内容', focusKey: 'text' }));
-        label.push(row('大きさ', selectField(b, { ...f('size'), options: FONT_SIZES.map((x) => ({ value: x.value, label: `\\${x.value} (${x.pt}pt)` })) })));
+        label.push(row('大きさ', selectField(b, { ...f('size'), options: FONT_SIZE_OPTIONS })));
         break;
       default:
     }

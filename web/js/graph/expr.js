@@ -376,3 +376,152 @@ export function analyze(src, vars = ['x']) {
     throw err;
   }
 }
+
+/* ---------------- 見たまま入力 (MathLive) の LaTeX → 式 ---------------- */
+
+const LATEX_FUNCS = new Set(['sin', 'cos', 'tan', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh', 'ln', 'log', 'exp']);
+const LATEX_DROP = new Set([',', ';', ':', '!', ' ', 'quad', 'qquad', 'displaystyle', 'textstyle']);
+
+/**
+ * 数式欄 (MathLive) の LaTeX を、グラフの式 (2x^2 - 3x + 1, sin(x), sqrt(x), (1/x) など) にする.
+ * 分数は 2\frac{1}{x} が 21/x にならないよう、全体をかっこで包む. 変換できない書き方は ExprError.
+ */
+export function latexToExpr(src) {
+  const s = String(src);
+  let i = 0;
+  const atom = (t) => (/^(\d+(\.\d+)?|[A-Za-z]|pi)$/.test(t) ? t : `(${t})`);
+  const skip = () => {
+    while (i < s.length && /\s/.test(s[i])) i++;
+  };
+  const command = () => {
+    // s[i] は '\'
+    i++;
+    const m = /^[A-Za-z]+/.exec(s.slice(i));
+    const name = m ? m[0] : s[i];
+    i += m ? name.length : 1;
+    return name;
+  };
+  /** { ... } か 1 文字分 */
+  const group = () => {
+    skip();
+    if (s[i] === '{') {
+      i++;
+      const r = seq('}');
+      i++;
+      return r;
+    }
+    return token();
+  };
+  /** 関数の引数: (...) / \left( ... \right) / 1 つの項 */
+  const argument = () => {
+    skip();
+    if (s[i] === '(' || s.startsWith('\\left(', i)) {
+      i += s[i] === '(' ? 1 : 6;
+      let depth = 1;
+      let out = '';
+      while (i < s.length) {
+        if (s[i] === '(' || s.startsWith('\\left(', i)) depth++;
+        if (s[i] === ')' || s.startsWith('\\right)', i)) {
+          depth--;
+          if (!depth) {
+            i += s[i] === ')' ? 1 : 7;
+            return out;
+          }
+        }
+        out += token();
+      }
+      return out;
+    }
+    let out = token();
+    // 2x のような数字と文字の並びはまとめて 1 つの引数にする
+    while (i < s.length && /[0-9A-Za-z.]/.test(s[i])) out += token();
+    return out;
+  };
+  const seq = (end) => {
+    let out = '';
+    while (i < s.length && s[i] !== end) out += token();
+    return out;
+  };
+  const token = () => {
+    skip();
+    const ch = s[i];
+    if (ch === undefined) return '';
+    if (ch === '{') return `(${group()})`;
+    if (ch === '^') {
+      i++;
+      return `^${atom(group())}`;
+    }
+    if (ch === '_') throw new ExprError('添字 (_) は式に使えません');
+    if (ch !== '\\') {
+      i++;
+      return ch;
+    }
+    const name = command();
+    if (LATEX_DROP.has(name)) return '';
+    if (name === 'frac' || name === 'dfrac' || name === 'tfrac') {
+      const a = group();
+      const b = group();
+      return `(${atom(a)}/${atom(b)})`;
+    }
+    if (name === 'sqrt') {
+      skip();
+      if (s[i] === '[') {
+        i++;
+        const n = seq(']');
+        i++;
+        return `(${atom(group())}^(1/${atom(n)}))`;
+      }
+      return `sqrt(${group()})`;
+    }
+    if (name === 'left' || name === 'right') {
+      skip();
+      const d = s[i] === '\\' ? command() : s[i++];
+      if (d === '|') return name === 'left' ? 'abs(' : ')';
+      if (d === '.') return '';
+      return name === 'left' ? '(' : ')';
+    }
+    if (name === 'cdot' || name === 'times') return '*';
+    if (name === 'div') return '/';
+    if (name === 'pi') return ' pi ';
+    if (name === 'exponentialE') return 'e';
+    if (name === 'placeholder') {
+      group();
+      throw new ExprError('空欄 (□) があります');
+    }
+    if (name === 'mathrm' || name === 'operatorname' || name === 'text' || name === 'mathit') return group().replace(/[()]/g, '');
+    if (name === 'log') {
+      skip();
+      if (s[i] === '_') {
+        i++;
+        const base = group();
+        if (base === '10') return `log10(${argument()})`;
+        if (base === 'e') return `ln(${argument()})`;
+        throw new ExprError(`底が ${base} の対数は使えません (10 か e)`);
+      }
+      return `log10(${argument()})`;
+    }
+    if (LATEX_FUNCS.has(name)) {
+      skip();
+      // \sin^{2} x → (sin(x))^2
+      if (s[i] === '^') {
+        i++;
+        const p = atom(group());
+        return `(${name}(${argument()}))^${p}`;
+      }
+      return `${name}(${argument()})`;
+    }
+    throw new ExprError(`「${name}」は式に使えません`);
+  };
+  let out = '';
+  while (i < s.length) out += token();
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/** 式 → 数式欄に表示する LaTeX (解析できなければそのまま) */
+export function exprToLatex(src, vars = ['x']) {
+  try {
+    return toTeX(parseExpr(src, vars));
+  } catch {
+    return String(src ?? '');
+  }
+}

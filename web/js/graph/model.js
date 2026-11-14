@@ -12,7 +12,8 @@ export const SERIES_TYPES = {
   line: { label: '補助線 (x = a / y = b)', short: '補助線', icon: 'vline' },
 };
 
-export const SERIES_COLORS = ['blue', 'red', 'green!60!black', 'orange', 'violet', 'teal', 'brown', 'magenta'];
+/** 白黒で印刷する前提なので、線は黒で描き、2 本目からは線種で区別する */
+export const SERIES_DASHES = ['solid', 'dashed', 'dotted', 'dash dot', 'densely dashed', 'loosely dotted'];
 
 export const MARKS = [
   { value: '*', label: '● 塗り丸' },
@@ -47,10 +48,9 @@ export function createGraphDoc() {
 }
 
 export function createSeries(type, doc, props = {}) {
-  const used = doc ? doc.series.length : 0;
-  const color = SERIES_COLORS[used % SERIES_COLORS.length];
+  const lines = doc ? doc.series.filter((s) => ['function', 'parametric', 'data'].includes(s.type)).length : 0;
   const ax = doc?.axis || createGraphDoc().axis;
-  const base = { id: uid('s'), type, visible: true, color, width: 'thick', dash: 'solid', legend: '' };
+  const base = { id: uid('s'), type, visible: true, color: 'black', width: 'thick', dash: SERIES_DASHES[lines % SERIES_DASHES.length], legend: '' };
   const defaults = {
     function: { expr: 'x^2', from: null, to: null, samples: 100, restrict: false, legend: 'auto' },
     parametric: { xexpr: 'cos(t)', yexpr: 'sin(t)', tmin: '0', tmax: '2pi', samples: 100 },
@@ -60,9 +60,9 @@ export function createSeries(type, doc, props = {}) {
       mark: '*',
       smooth: false,
     },
-    area: { expr: 'x^2', from: 0, to: 1, samples: 50, opacity: 0.3, width: 'thin' },
-    point: { x: 1, y: 1, label: '', labelPos: 'above right', hollow: false, drop: true, color: 'black', width: 'thin' },
-    line: { orient: 'v', value: 1, label: '', dash: 'dashed', color: 'gray', width: 'thin' },
+    area: { expr: 'x^2', from: 0, to: 1, samples: 50, opacity: 0.15, width: 'thin', dash: 'solid' },
+    point: { x: 1, y: 1, label: '', labelPos: 'above right', hollow: false, drop: true, width: 'thin', dash: 'solid' },
+    line: { orient: 'v', value: 1, label: '', dash: 'dashed', width: 'thin' },
   }[type];
   if (type === 'area') {
     const fn = doc?.series.find((s) => s.type === 'function');

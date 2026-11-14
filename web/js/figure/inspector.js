@@ -2,7 +2,8 @@
 
 import { h, fmt } from '../util.js';
 import { Binder, row, section, numberField, textField, selectField, checkField, rangeField, colorField, button } from '../forms.js';
-import { LINE_WIDTHS, DASHES, ARROWS, ARROW_HEADS, POSITIONS, TEXT_MODES, FONT_SIZES, labelToTeX, resolveTextMode } from '../tex.js';
+import { LINE_WIDTHS, DASHES, ARROWS, ARROW_HEADS, POSITIONS, FONT_SIZE_OPTIONS } from '../tex.js';
+import { mathTextField } from '../mathfields.js';
 import { typeLabel, category, angleGeometry, displayName, pointName, resolveFigure, nextPointLabel } from './model.js';
 
 const AUTO_POS = { value: 'auto', label: '自動 (図形の外側)' };
@@ -65,7 +66,6 @@ export function categoryChip(el, cat = category) {
   return h('span', { class: `chip ${c.cls}` }, c.text);
 }
 
-const MODE_NAMES = { math: '数式', text: 'テキスト', raw: '書かれたまま' };
 
 export class FigureInspector {
   constructor(container, store, editor) {
@@ -139,7 +139,7 @@ export class FigureInspector {
       ),
       section(
         'TikZ 出力',
-        row('拡大率 (scale)', numberField(b, { ...S('scale'), step: 0.1, min: 0.1 }), { hint: '図の大きさだけを拡大縮小します (文字の大きさは変わりません)' }),
+        row('拡大率', numberField(b, { ...S('scale'), step: 0.1, min: 0.1 }), { hint: '図の大きさだけを拡大縮小します (文字の大きさは変わりません)' }),
       ),
     ];
   }
@@ -196,7 +196,7 @@ export class FigureInspector {
         geo.push(row('長さ', len((g) => Math.hypot(g.p2.x - g.p1.x, g.p2.y - g.p1.y))));
         label.push(...this.labelRows(f, 'label', 'labelMode'));
         label.push(row('位置', selectField(b, { ...f('labelPos'), options: [{ value: 'auto', label: '自動 (線の上側)' }, ...POSITIONS.slice(1)] })));
-        label.push(row('', checkField(b, { ...f('sloped'), label: '線の傾きに沿わせる (sloped)' })));
+        label.push(row('', checkField(b, { ...f('sloped'), label: '線の傾きに沿わせる' })));
         break;
       case 'line':
         label.push(...this.labelRows(f, 'label', 'labelMode'));
@@ -235,7 +235,7 @@ export class FigureInspector {
       case 'text':
         label.push(...this.labelRows(f, 'text', 'mode', { title: '内容', focusKey: 'text' }));
         label.push(row('配置', selectField(b, { ...f('pos'), options: POSITIONS }), { hint: '置いた位置から見た文字の位置' }));
-        label.push(row('大きさ', selectField(b, { ...f('size'), options: FONT_SIZES.map((x) => ({ value: x.value, label: `\\${x.value} (${x.pt}pt)` })) })));
+        label.push(row('大きさ', selectField(b, { ...f('size'), options: FONT_SIZE_OPTIONS })));
         label.push(row('回転', numberField(b, { ...f('rotate'), step: 15 }), { hint: '度 (反時計回り)' }));
         break;
       default:
@@ -261,27 +261,14 @@ export class FigureInspector {
     return out;
   }
 
-  /** ラベル入力欄 + 表記モード + 出力プレビュー */
+  /**
+   * ラベル・文字の入力欄. 文字はそのまま、分数やルートなどは Σ ボタンで数式の枠を入れて見たまま書く.
+   * (A や 60° のような短いものは自動で数式の書体になる)
+   */
   labelRows(f, textKey, modeKey, { title = 'ラベル', focusKey = 'label' } = {}) {
-    const b = this.binder;
-    const input = textField(b, { ...f(textKey), placeholder: '例: A, 3, x^2, \\theta, 60°, 日本語' });
+    const input = mathTextField(this.binder, { ...f(textKey), placeholder: focusKey === 'text' ? '例: 三平方の定理 (数式は右の Σ)' : '例: A、3、60°、三平方の定理 (分数などは右の Σ)' });
     this.focusTargets[focusKey] = input;
-    const preview = h('code', { class: 'tex-preview' });
-    const kind = h('span', { class: 'chip' });
-    b.add(preview, () => {
-      const text = f(textKey).get(b.store.state) || '';
-      const mode = f(modeKey).get(b.store.state);
-      const tex = labelToTeX(text, mode);
-      preview.textContent = tex || '(なし)';
-      const m = text.trim() ? resolveTextMode(text, mode) : null;
-      kind.textContent = m ? MODE_NAMES[m] : '—';
-      kind.className = `chip ${m === 'text' ? 'cat-text' : m ? 'cat-math' : ''}`;
-    });
-    return [
-      row(title, input),
-      row('表記', selectField(b, { ...f(modeKey), options: TEXT_MODES }), { hint: '自動判定: 数字・変数・記号は数式、日本語や単語は文章' }),
-      row('出力', h('span', { class: 'inline' }, kind, preview)),
-    ];
+    return [row(title, input)];
   }
 
   polygonRows(el, E) {
@@ -296,7 +283,7 @@ export class FigureInspector {
           'span',
           { class: 'inline' },
           checkField(b, { get: (st) => E(st)?.closed, set: (st, v) => { E(st).closed = v; }, label: '閉じる' }),
-          checkField(b, { get: (st) => E(st)?.smooth, set: (st, v) => { E(st).smooth = v; }, label: 'なめらか (smooth)' }),
+          checkField(b, { get: (st) => E(st)?.smooth, set: (st, v) => { E(st).smooth = v; }, label: 'なめらかにする' }),
         ),
       ),
     );
@@ -342,15 +329,14 @@ export class FigureInspector {
           lbl.textContent = `辺 ${P(st, i)?.label || i + 1}${P(st, (i + 1) % n)?.label || ((i + 1) % n) + 1}`;
         });
         edgeRows.push(
-          h('div', { class: 'row' }, lbl, h('span', { class: 'row-control' }, textField(b, {
+          h('div', { class: 'row' }, lbl, h('span', { class: 'row-control' }, mathTextField(b, {
             get: (st) => E(st)?.edgeLabels[i] ?? '',
             set: (st, v) => { E(st).edgeLabels[i] = v; },
-            placeholder: '例: 3, a, 2\\sqrt{3}',
+            placeholder: '例: 3、a (ルートなどは Σ)',
           }))),
         );
       }
       rows.push(h('h4', null, '辺のラベル (長さなど)'), ...edgeRows);
-      rows.push(row('表記', selectField(b, { get: (st) => E(st)?.labelMode, set: (st, v) => { E(st).labelMode = v; }, options: TEXT_MODES })));
     }
     return rows;
   }
@@ -384,7 +370,7 @@ export class FigureInspector {
       const fillRows = [row('色', colorField(b, { ...st('fill'), allowNone: true, noneLabel: '塗りなし' }))];
       if (els.some((e) => e.style.fill)) {
         fillRows.push(
-          row('濃さ', rangeField(b, { ...st('fillTint'), min: 5, max: 100, step: 5, format: (v) => `${v}%` }), { hint: 'blue!30 のような白との混色' }),
+          row('濃さ', rangeField(b, { ...st('fillTint'), min: 5, max: 100, step: 5, format: (v) => `${v}%` }), { hint: '白と混ぜた薄さ' }),
           row('不透明度', rangeField(b, { ...st('fillOpacity'), min: 0.1, max: 1, step: 0.05, format: (v) => v.toFixed(2) })),
         );
       }

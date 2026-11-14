@@ -1209,6 +1209,101 @@ textarea:focus {
   color: var(--danger);
 }
 
+.expr-msg:empty {
+  display: none;
+}
+
+/* 文字と数式をまぜて書く欄 (ラベルなど). 数式は Σ ボタンで枠を入れて見たまま書く */
+.mtf {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.mtf-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  font: 13px/26px var(--font);
+  white-space: pre;
+  overflow-x: auto;
+  overflow-y: hidden;
+  outline: none;
+}
+
+.mtf-input:focus-within {
+  border-color: var(--accent);
+}
+
+.rich-text.empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.mtf-input.empty::before {
+  font-size: 12px;
+}
+
+.mtf-input math-field.inline {
+  font-size: 15px;
+}
+
+.mtf-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.mtf-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* グラフの式の欄 (見たまま入力) */
+.expr-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.xy .expr-wrap {
+  width: 80px;
+}
+
+math-field.math-field.expr {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--panel);
+  font-size: 17px;
+}
+
+math-field.math-field.expr:focus-within {
+  border-color: var(--accent);
+}
+
 .muted {
   color: var(--muted);
 }
@@ -1828,11 +1923,6 @@ math-field.block:focus-within {
   outline: none;
 }
 
-.math-text.empty::before {
-  content: attr(data-placeholder);
-  color: var(--muted);
-  pointer-events: none;
-}
 
 math-field.inline {
   display: inline-block;

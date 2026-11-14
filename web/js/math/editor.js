@@ -2,86 +2,11 @@
 // 数式は MathLive (<math-field>) で、Word の数式エディタのように見たまま編集する
 
 import { h } from '../util.js';
-import { FONT_SIZES } from '../tex.js';
+import { FONT_SIZE_OPTIONS } from '../tex.js';
 import { ICONS } from '../icons.js';
-import { BLOCK_KINDS, WIDTHS, SYMBOL_GROUPS, createBlock, blockName, alignLines, splitInlineMath } from './model.js';
+import { BLOCK_KINDS, WIDTHS, SYMBOL_GROUPS, createBlock, blockName, alignLines } from './model.js';
 import { stripMathDelimiters } from './latex.js';
-
-const VENDOR = new URL('../../vendor/mathlive/', import.meta.url);
-const ZWSP = '​'; // 文中の数式の前後にカーソルを置けるようにする目印 (内容には含めない)
-const LATEX = 'latex-without-placeholders';
-const INSERT_OPTS = { selectionMode: 'placeholder' };
-
-let loading = null;
-
-/** MathLive は数式モードを開いたときに 1 回だけ読み込む */
-function loadMathLive() {
-  loading ??= (async () => {
-    document.head.append(h('link', { rel: 'stylesheet', href: new URL('mathlive-static.css', VENDOR).href }));
-    const ml = await import(new URL('mathlive.min.mjs', VENDOR).href);
-    ml.MathfieldElement.fontsDirectory = new URL('fonts/', VENDOR).href;
-    ml.MathfieldElement.soundsDirectory = null;
-    return ml;
-  })();
-  return loading;
-}
-
-/** 文章欄の DOM → 内容の文字列 (文中の数式は $...$) */
-function readText(el) {
-  let out = '';
-  const walk = (node) => {
-    for (const n of node.childNodes) {
-      if (n.nodeType === Node.TEXT_NODE) out += n.data;
-      else if (n.classList.contains('inline-math')) {
-        const v = n.querySelector('math-field')?.getValue(LATEX).trim();
-        if (v) out += `$${v}$`;
-      } else if (n.tagName === 'BR') {
-        // 末尾の <br> は空行を見せるためにブラウザが入れるもの
-        if (n !== el.lastChild) out += '\n';
-      } else {
-        if (out && !out.endsWith('\n')) out += '\n';
-        walk(n);
-      }
-    }
-  };
-  walk(el);
-  return out.replaceAll(ZWSP, '');
-}
-
-/** 文中の数式の前後が文字でなければ目印を入れ、カーソルを置けるようにする */
-function padFields(el) {
-  for (const box of el.querySelectorAll('.inline-math')) {
-    const isText = (n) => n?.nodeType === Node.TEXT_NODE && n.data.length > 0;
-    if (!isText(box.previousSibling)) box.before(ZWSP);
-    if (!isText(box.nextSibling)) box.after(ZWSP);
-  }
-}
-
-const mounted = new WeakSet();
-
-/**
- * 数式欄にフォーカスし、atEnd ならカーソルを末尾 (false なら先頭) に置く.
- * 作った直後の欄はカーソル位置をまだ動かせないので、準備ができてから動かす.
- */
-function focusField(mf, atEnd) {
-  mf.focus();
-  if (atEnd === undefined) return;
-  const place = () => (mf.position = atEnd ? mf.lastOffset : 0);
-  if (mounted.has(mf)) place();
-  else mf.addEventListener('mount', () => requestAnimationFrame(place), { once: true });
-}
-
-/** 文章欄の、文中の数式 node の前か後ろにカーソルを置く */
-function caretBeside(el, node, after) {
-  el.focus();
-  const r = document.createRange();
-  if (after) r.setStartAfter(node);
-  else r.setStartBefore(node);
-  r.collapse(true);
-  const sel = getSelection();
-  sel.removeAllRanges();
-  sel.addRange(r);
-}
+import { loadMathLive, mathField, focusField, RichText, LATEX, INSERT_OPTS } from '../richtext.js';
 
 export class MathEditor {
   constructor(container, palette, store, { onSelect, onStatus } = {}) {
@@ -95,7 +20,6 @@ export class MathEditor {
     this.signature = null;
     this.views = new Map(); // id -> { card, focus(), read(), show(content), shown }
     this.active = null; // 最後に触った欄 { id, el } (記号の挿入先. el は数式欄か文章欄)
-    this.ranges = new Map(); // 文章欄 id -> 最後のカーソル位置
     this.list = h('div', { class: 'math-list' });
     this.container.replaceChildren(h('div', { class: 'math-scroll' }, this.list));
     this.palette.replaceChildren(h('p', { class: 'muted math-loading' }, '数式エディタを読み込んでいます…'));
@@ -270,20 +194,7 @@ export class MathEditor {
 
   /** 数式欄 (<math-field>) を作る */
   mathField(value, className) {
-    const mf = new this.ml.MathfieldElement();
-    mf.addEventListener(
-      'mount',
-      () => {
-        mounted.add(mf);
-        // 色や囲みは amsmath だけではコンパイルできないので、右クリックメニューから外す
-        mf.menuItems = mf.menuItems.filter((x) => !['color', 'background-color', 'decoration'].includes(x.id));
-      },
-      { once: true },
-    );
-    mf.className = className;
-    mf.mathVirtualKeyboardPolicy = 'manual';
-    mf.value = value;
-    return mf;
+    return mathField(this.ml, value, className);
   }
 
   /** 別行立ての数式・番号付き数式: 数式欄 1 つ */
@@ -364,108 +275,22 @@ export class MathEditor {
 
   /** 文章: 普通の文字の中に、文中の数式欄 (インライン数式) を置ける */
   textView(b) {
-    const el = h('div', {
-      class: 'math-text',
-      contenteditable: 'plaintext-only',
-      spellcheck: false,
-      role: 'textbox',
-      'aria-multiline': 'true',
-      'aria-label': BLOCK_KINDS.text.label,
-      dataset: { placeholder: BLOCK_KINDS.text.placeholder },
+    const rt = new RichText(this.ml, {
+      className: 'math-text',
+      placeholder: BLOCK_KINDS.text.placeholder,
+      label: BLOCK_KINDS.text.label,
+      onInput: () => this.commit(b.id),
     });
-    const show = (content) => {
-      el.replaceChildren(...splitInlineMath(content).map((p) => (p.math === undefined ? p.text : this.inlineMath(b.id, el, p.math))));
-      padFields(el);
-      el.classList.toggle('empty', !content);
-    };
-    el.addEventListener('input', () => {
-      el.classList.toggle('empty', !el.textContent.replaceAll(ZWSP, '') && !el.querySelector('.inline-math'));
-      this.commit(b.id);
-    });
-    el.addEventListener('keydown', (e) => {
-      // Word と同じく Alt+= で文中に数式を入れる
-      if (e.altKey && (e.key === '=' || e.code === 'Equal' || (e.shiftKey && e.code === 'Minus'))) {
-        e.preventDefault();
-        this.insertInline(b.id, el, '');
-      }
-    });
-    // 記号ボタンを押したときのために、最後のカーソル位置を覚えておく
-    el.addEventListener('focusout', () => {
-      const sel = getSelection();
-      if (sel.rangeCount && el.contains(sel.anchorNode)) this.ranges.set(b.id, sel.getRangeAt(0).cloneRange());
-      // 自分で $...$ と打った部分も、欄から離れたら数式欄にする
-      requestAnimationFrame(() => {
-        if (!el.contains(document.activeElement) && /(^|[^\\])\$/.test([...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.data).join(''))) show(readText(el));
-      });
-    });
-    show(b.content);
+    rt.setValue(b.content);
     return {
-      body: el,
-      focus: () => el.focus(),
-      read: () => readText(el),
+      body: rt.el,
+      focus: () => rt.el.focus(),
+      read: () => rt.getValue(),
       show(content) {
-        show(content);
+        rt.setValue(content);
         this.shown = content;
       },
     };
-  }
-
-  /**
-   * 文中の数式欄. 文章欄の編集で中身が壊れないよう、編集不可の span で包む.
-   * 端から矢印キーで出ると文章に戻り、空のまま離れると消える.
-   */
-  inlineMath(id, el, value) {
-    const mf = this.mathField(value, 'math-field inline');
-    const box = h('span', { class: 'inline-math', contenteditable: 'false' }, mf);
-    mf.addEventListener('input', () => this.commit(id));
-    mf.addEventListener('move-out', (e) => {
-      if (e.detail.direction !== 'forward' && e.detail.direction !== 'backward') return;
-      e.preventDefault();
-      caretBeside(el, box, e.detail.direction === 'forward');
-    });
-    mf.addEventListener(
-      'keydown',
-      (e) => {
-        if (!e.isComposing && (e.key === 'Escape' || e.key === 'Enter')) {
-          e.preventDefault();
-          e.stopPropagation();
-          caretBeside(el, box, true);
-        }
-      },
-      { capture: true },
-    );
-    mf.addEventListener('focusout', () => {
-      if (box.isConnected && !mf.getValue(LATEX).trim()) {
-        box.remove();
-        this.commit(id);
-      }
-    });
-    return box;
-  }
-
-  /** 文章欄のカーソル位置 (なければ末尾) に文中の数式欄を作り、template を入れる */
-  insertInline(id, el, template) {
-    const sel = getSelection();
-    let range = sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0) : this.ranges.get(id);
-    if (!range || !el.contains(range.startContainer)) {
-      range = document.createRange();
-      range.selectNodeContents(el);
-      range.collapse(false);
-    }
-    // 選択中の文字は数式に入れる (Word と同じ)
-    const selected = range.toString().replaceAll(ZWSP, '').trim();
-    range.deleteContents();
-    const box = this.inlineMath(id, el, selected);
-    const mf = box.firstChild;
-    range.insertNode(box);
-    padFields(el);
-    el.classList.remove('empty');
-    focusField(mf);
-    if (template) {
-      if (selected) mf.executeCommand('selectAll');
-      mf.executeCommand(['insert', template, INSERT_OPTS]);
-    }
-    this.commit(id);
   }
 
   /* ---------- 記号パレットと設定 ---------- */
@@ -484,7 +309,7 @@ export class MathEditor {
   insert(template) {
     const { id, el } = this.target();
     if (el.tagName !== 'MATH-FIELD') {
-      this.insertInline(id, el, template);
+      RichText.of(el).insertMath(template);
       return;
     }
     focusField(el);
@@ -502,7 +327,7 @@ export class MathEditor {
       const id = this.addBlock('text');
       t = { id, el: this.views.get(id).card.querySelector('.math-text') };
     }
-    this.insertInline(t.id, t.el, '');
+    RichText.of(t.el).insertMath('');
   }
 
   buildPalette() {
@@ -534,7 +359,7 @@ export class MathEditor {
     const s = () => this.doc.settings;
     const set = (mut, key) => this.store.update((st) => mut(st.math.settings), { key, reason: 'form' });
     const width = h('select', { onchange: () => set((x) => (x.width = Number(width.value)), 'm-width') }, ...WIDTHS.map((w) => h('option', { value: w }, `${w} cm`)));
-    const size = h('select', { onchange: () => set((x) => (x.size = size.value), 'm-size') }, ...FONT_SIZES.map((f) => h('option', { value: f.value }, f.value)));
+    const size = h('select', { onchange: () => set((x) => (x.size = size.value), 'm-size') }, ...FONT_SIZE_OPTIONS.map((f) => h('option', { value: f.value }, f.label)));
     const esc = h('input', { type: 'checkbox', onchange: () => set((x) => (x.autoEscape = esc.checked), 'm-esc') });
     const rowOf = (label, control) => h('div', { class: 'row' }, h('span', { class: 'row-label' }, label), h('span', { class: 'row-control' }, control));
     this.syncSettings = () => {
@@ -548,7 +373,7 @@ export class MathEditor {
       h('h3', null, '文書の設定'),
       rowOf('文字の幅', width),
       rowOf('文字サイズ', size),
-      rowOf('自動エスケープ', h('label', { class: 'check' }, esc, h('span', null, '文章中の % & # _ を \\% などに'))),
+      rowOf('記号', h('label', { class: 'check' }, esc, h('span', null, '文章中の % & # _ をそのまま表示する'))),
     );
     this.palette.replaceChildren(h('section', { class: 'panel-section' }, inlineBtn), ...groups, settings);
     this.syncSettings();
