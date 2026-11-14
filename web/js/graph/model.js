@@ -31,7 +31,7 @@ export function createGraphDoc() {
       ymin: -3,
       ymax: 5,
       lines: 'middle',
-      grid: 'major',
+      grid: 'none',
       xlabel: 'x',
       ylabel: 'y',
       title: '',
