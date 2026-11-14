@@ -612,6 +612,10 @@ test('ラベルを動かした量は xshift / yshift で出力する (回した�
   assert.ok(gc.includes('ylabel style={xshift=-4pt, yshift=-10pt}'), gc);
   assert.ok(gc.includes('title style={yshift=3pt}'), gc);
   assert.ok(gc.includes('node[above right, xshift=2pt, yshift=2pt] {$P$}'), gc);
+  // 凡例 (式) は枠ごと動かす
+  g.series.push(createSeries('function', g, { expr: 'x^2' }));
+  g.axis.labelShift.legend = { x: -20, y: 48 };
+  assert.ok(generateGraph(g).code.includes('legend style={xshift=-20pt, yshift=48pt}'));
 
   // 立体図形
   const sd = SS2[0].build();

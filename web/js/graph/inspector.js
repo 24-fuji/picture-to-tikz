@@ -259,7 +259,7 @@ export class GraphInspector {
         row('y 軸の名前', mathTextField(b, { ...A('ylabel'), placeholder: '例: y' })),
         row('タイトル', mathTextField(b, { ...A('title'), placeholder: '(なし)' })),
         row('', checkField(b, { ...A('origin'), label: '原点に O を書く' })),
-        row('', button('軸の名前などを元の位置に戻す', () => b.set((st) => { delete st.graph.axis.labelShift; })), { hint: '軸の名前・タイトル・O はグラフ上でドラッグして動かせます' }),
+        row('', button('軸の名前などを元の位置に戻す', () => b.set((st) => { delete st.graph.axis.labelShift; })), { hint: '軸の名前・タイトル・O・凡例 (式など) はグラフ上でドラッグして動かせます' }),
       ),
       section(
         '大きさ・凡例',
@@ -267,6 +267,11 @@ export class GraphInspector {
         row('', checkField(b, { ...A('equal'), label: '縦横の目盛りを等しくする' })),
         row('凡例の位置', selectField(b, {
           ...A('legend'),
+          // 位置を選び直したら、ドラッグで動かした分は消す
+          set: (st, v) => {
+            st.graph.axis.legend = v;
+            if (st.graph.axis.labelShift) delete st.graph.axis.labelShift.legend;
+          },
           options: [
             { value: 'north east', label: '右上' },
             { value: 'north west', label: '左上' },
@@ -275,7 +280,7 @@ export class GraphInspector {
             { value: 'outer north east', label: 'グラフの外 (右)' },
             { value: 'none', label: '表示しない' },
           ],
-        })),
+        }), { hint: '凡例 (式など) はグラフ上でドラッグしても動かせます' }),
       ),
     ];
   }
