@@ -2,6 +2,7 @@
 // 数式は MathLive (<math-field>) で、Word の数式エディタのように見たまま編集する
 
 import { h } from '../util.js';
+import { section } from '../forms.js';
 import { FONT_SIZE_OPTIONS } from '../tex.js';
 import { ICONS } from '../icons.js';
 import { BLOCK_KINDS, WIDTHS, SYMBOL_GROUPS, createBlock, blockName, alignLines } from './model.js';
@@ -346,7 +347,7 @@ export class MathEditor {
         innerHTML: glyph ? undefined : preview(tpl),
       }, glyph);
     const groups = SYMBOL_GROUPS.map((g) =>
-      h('section', { class: 'panel-section' }, h('h3', null, g.title), h('div', { class: `sym-grid${g.wide ? ' wide' : ''}` }, g.items.map(symbolButton))),
+      section(g.title, h('div', { class: `sym-grid${g.wide ? ' wide' : ''}` }, g.items.map(symbolButton))),
     );
     const inlineBtn = h('button', {
       type: 'button',
@@ -367,10 +368,8 @@ export class MathEditor {
       size.value = s().size;
       esc.checked = s().autoEscape !== false;
     };
-    const settings = h(
-      'section',
-      { class: 'panel-section' },
-      h('h3', null, '文書の設定'),
+    const settings = section(
+      '文書の設定',
       rowOf('文字の幅', width),
       rowOf('文字サイズ', size),
       rowOf('記号', h('label', { class: 'check' }, esc, h('span', null, '文章中の % & # _ をそのまま表示する'))),
