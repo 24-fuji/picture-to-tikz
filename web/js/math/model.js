@@ -9,6 +9,13 @@ export const BLOCK_KINDS = {
   display: { label: '数式', hint: '別行立ての数式 (\\[ ... \\])。右の記号ボタンで分数や根号などを入れられます', placeholder: '', icon: 'mdisplay' },
   equation: { label: '番号付き数式', hint: '式番号が付く数式 (equation)', placeholder: '', icon: 'mequation' },
   align: { label: '複数行の数式', hint: 'Enter で次の行。各行の最初の = (≤ などでも可) で位置をそろえます (align*)', placeholder: '', icon: 'malign' },
+  space: { label: '余白', hint: '解答を書く欄などの空き。高さを行数で決めます', placeholder: '', icon: 'mspace' },
+};
+
+/** 余白ブロックの行数 (内容は行数の文字列) */
+export const spaceLines = (content) => {
+  const n = parseFloat(content);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 40) : 0;
 };
 
 export const WIDTHS = [8, 10, 12, 14, 16];
@@ -34,11 +41,12 @@ export function createMathDoc() {
 }
 
 export function createBlock(kind = 'text', content = '') {
-  return { id: uid('m'), kind, name: '', content };
+  return { id: uid('m'), kind, name: '', content: kind === 'space' && !content ? '3' : content };
 }
 
 export function blockName(block, index) {
   if (block.name) return block.name;
+  if (block.kind === 'space') return `余白 ${index + 1} (${spaceLines(block.content)} 行)`;
   // 見出しは読みやすい形で (数式は x² のように. TeX の書き方は見せない)
   const first = block.content.trim().split('\n')[0];
   const head = plainText(block.kind === 'text' ? first : `$${first}$`).slice(0, 16);

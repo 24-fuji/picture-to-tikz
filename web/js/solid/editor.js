@@ -4,7 +4,7 @@
 // 何もない所をドラッグすると視点が回り、点をドラッグすると水平に (Shift で上下に) 動く.
 
 import { s, clamp, fmt } from '../util.js';
-import { labelToTeX, fontSizePt, cssColor } from '../tex.js';
+import { labelToTeX, fontSizePt, cssColor, labelShift } from '../tex.js';
 import { renderLabel, strokeAttrs, fillAttrs, arrowEnds, PT_PER_UNIT } from '../figure/render.js';
 import { runArrow, chainPieces } from './tikz.js';
 import {
@@ -269,7 +269,8 @@ export class SolidEditor {
     this.geo = resolveSolid(this.doc);
     this.scene = buildScene(this.doc, this.geo, cam);
     this.renderFloor(cam);
-    this.gContent.replaceChildren(...this.drawScene(this.doc, this.geo, this.scene, cam));
+    this.labelBoxes = [];
+    this.gContent.replaceChildren(...this.drawScene(this.doc, this.geo, this.scene, cam, '', this.labelBoxes));
     this.renderOverlay(cam);
   }
 
@@ -289,7 +290,7 @@ export class SolidEditor {
   }
 
   /** scene を SVG にする (面 → 見えない線 → 見える線 → 点と文字の順) */
-  drawScene(doc, geo, scene, cam, cls = '') {
+  drawScene(doc, geo, scene, cam, cls = '', boxes = null) {
     const nodes = [];
     const ptPx = this.view.ppu / PT_PER_UNIT;
     const view = { ptPx };
@@ -357,8 +358,14 @@ export class SolidEditor {
       if (!item || !g3) continue;
       const color = el.style.stroke ? cssColor(el.style.stroke, el.style.strokeTint) : '#000';
       const g = s('g', { 'data-id': el.id, class: `el ${cls}` });
-      const label = (tex, at, pos, px = fontPx) => {
-        if (tex) g.append(renderLabel(tex, at, pos, px, color, { ptPx }).node);
+      // 点・線分・角のラベルはドラッグで動かせる (el.labelShift の分だけずらす)
+      const label = (tex, at, pos, px = fontPx, movable = true) => {
+        if (!tex) return;
+        const sh = movable ? labelShift(el) : null;
+        const a = sh ? { x: at.x + sh.x * ptPx, y: at.y - sh.y * ptPx } : at;
+        const lbl = renderLabel(tex, a, pos, px, color, { ptPx });
+        g.append(lbl.node);
+        if (movable) boxes?.push({ id: el.id, ...lbl.box });
       };
       if (el.type === 'point') {
         const c = scr(g3);
@@ -372,7 +379,7 @@ export class SolidEditor {
         label(labelToTeX(el.label, el.labelMode), scr(m.right ? add(m.pts[1], mul(sub(m.pts[1], g3.o), 0.6)) : m.labelAt), 'center');
       } else if (el.type === 'text') {
         const tex = labelToTeX(el.text, el.mode);
-        label(tex || ' ', scr(g3), 'center', fontSizePt(el.size) * ptPx);
+        label(tex || ' ', scr(g3), 'center', fontSizePt(el.size) * ptPx, false);
         if (!tex) g.append(s('circle', { ...scr(g3), r: 3, fill: '#aaa' }));
       }
       if (g.childNodes.length) nodes.push(g);
@@ -855,7 +862,26 @@ export class SolidEditor {
     return top ? solid : null;
   }
 
+  /** その位置にある、ドラッグで動かせるラベルの要素. 点の印のすぐ上は点を優先する */
+  labelAt(screen) {
+    const pt = this.pointAt(screen);
+    if (pt && Math.hypot(this.toScreen(this.geo.get(pt.id)).x - screen.x, this.toScreen(this.geo.get(pt.id)).y - screen.y) <= 6) return null;
+    for (const b of [...(this.labelBoxes || [])].reverse()) {
+      const el = this.element(b.id);
+      if (el && !el.locked && screen.x >= b.x && screen.x <= b.x + b.w && screen.y >= b.y && screen.y <= b.y + b.h) return el;
+    }
+    return null;
+  }
+
   selectDown(e, screen) {
+    // ラベル (点の名前・辺の長さなど) はドラッグで位置を変える
+    const lab = !(e.ctrlKey || e.metaKey || e.shiftKey) && this.labelAt(screen);
+    if (lab) {
+      if (!this.selection.has(lab.id)) this.setSelection([lab.id]);
+      const sh = lab.labelShift?.main || { x: 0, y: 0 };
+      this.op = { kind: 'label', id: lab.id, start: screen, orig: { x: sh.x || 0, y: sh.y || 0 }, moved: false };
+      return;
+    }
     const el = this.hit(screen);
     if (!el) {
       if (!(e.shiftKey || e.ctrlKey || e.metaKey)) this.setSelection([]);
@@ -922,6 +948,18 @@ export class SolidEditor {
         st.solid.settings.azimuth = Math.round(((((op.az - dx * 0.4) % 360) + 540) % 360) - 180);
         st.solid.settings.elevation = Math.round(clamp(op.el + dy * 0.4, -85, 85));
       }, { history: false, reason: 'drag' });
+    } else if (op?.kind === 'label') {
+      const dx = screen.x - op.start.x;
+      const dy = screen.y - op.start.y;
+      if (!op.moved && Math.hypot(dx, dy) < 3) return;
+      begin();
+      // 画面の移動量 → pt (0.5pt 刻み、Alt で刻まない)
+      const k = this.view.ppu / PT_PER_UNIT;
+      const snap = (v) => (e.altKey ? Math.round(v * 10) / 10 : Math.round(v * 2) / 2);
+      this.store.update((st) => {
+        const el = st.solid.elements.find((x) => x.id === op.id);
+        if (el) el.labelShift = { ...(el.labelShift || {}), main: { x: snap(op.orig.x + dx / k), y: snap(op.orig.y - dy / k) } };
+      }, { history: false, reason: 'drag' });
     } else if (op?.kind === 'slide') {
       begin();
       this.store.update((st) => {
@@ -963,7 +1001,7 @@ export class SolidEditor {
     } else if (this.tool !== 'select') {
       this.hover(screen, e);
     } else {
-      const el = this.hit(screen);
+      const el = this.labelAt(screen) || this.hit(screen);
       this.hoverId = el?.id || null;
       this.svg.style.cursor = el ? 'move' : 'grab';
     }

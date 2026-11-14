@@ -2097,3 +2097,29 @@ math-field.inline:focus-within {
 .lbl-base {
   width: 0;
 }
+
+/* 数式モードの余白ブロック */
+.math-space-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.math-space-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted, #666);
+}
+
+.math-space-row .num {
+  width: 5em;
+}
+
+.math-space {
+  border: 1px dashed var(--border, #ccc);
+  border-radius: 4px;
+  background: repeating-linear-gradient(transparent 0 calc(1.5em - 1px), rgba(0, 0, 0, 0.06) calc(1.5em - 1px) 1.5em);
+}

@@ -8,6 +8,7 @@ import {
   fontSizePt,
   positionInfo,
   labelToTeX,
+  labelShift,
   plainText,
   resolveTextMode,
 } from '../tex.js';
@@ -265,11 +266,18 @@ export function renderElement(el, g, view, fig) {
   const fontPx = fontSizePt('normalsize') * view.ptPx;
   // パスの途中に置くノードは線の太さを引き継ぐ (outer sep = 線の太さの半分)
   const onPath = { outerSep: (el.style?.stroke ? lineWidthPt(el.style.width) : 0.4) / 2 };
-  const addLabel = (tex, anchorWorld, pos, px = fontPx, extra = {}) => {
+  // key: ドラッグで動かせるラベルの名前 (el.labelShift[key] の分だけずらして描く)
+  const addLabel = (tex, anchorWorld, pos, px = fontPx, extra = {}, key = 'main') => {
     if (!tex) return;
-    const lbl = renderLabel(tex, view.toScreen(anchorWorld), pos, px, labelColor(el), { ptPx: view.ptPx, ...extra });
+    const a = view.toScreen(anchorWorld);
+    const sh = key ? labelShift(el, key) : null;
+    if (sh) {
+      a.x += sh.x * view.ptPx;
+      a.y -= sh.y * view.ptPx;
+    }
+    const lbl = renderLabel(tex, a, pos, px, labelColor(el), { ptPx: view.ptPx, ...extra });
     node.append(lbl.node);
-    boxes.push(lbl.box);
+    boxes.push({ ...lbl.box, key });
   };
   const line = (a, b) => s('path', { d: `M${a.x},${a.y} L${b.x},${b.y}`, fill: 'none', ...strokeAttrs(el.style, view) });
 
@@ -313,7 +321,7 @@ export function renderElement(el, g, view, fig) {
           // sloped: 線に沿って回転. 位置は線の法線方向
           const lbl = renderLabel(lab, view.toScreen(mid), pos, fontPx, labelColor(el), { rotate: ang, ptPx: view.ptPx, ...onPath });
           node.append(lbl.node);
-          boxes.push(lbl.box);
+          boxes.push({ ...lbl.box, key: null });
         } else {
           addLabel(lab, mid, segmentLabelPosition(el, g), fontPx, onPath);
         }
@@ -347,7 +355,7 @@ export function renderElement(el, g, view, fig) {
         for (let i = 0; i < edges; i++) {
           const p = g.pts[i];
           const q = g.pts[(i + 1) % g.pts.length];
-          addLabel(labelToTeX(el.edgeLabels[i], el.labelMode), { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, edgeLabelPosition(g.pts, i, el.closed), fontPx, onPath);
+          addLabel(labelToTeX(el.edgeLabels[i], el.labelMode), { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, edgeLabelPosition(g.pts, i, el.closed), fontPx, onPath, `e${i}`);
         }
       }
       break;
@@ -417,7 +425,7 @@ export function renderElement(el, g, view, fig) {
     case 'text': {
       const tex = labelToTeX(el.text, el.mode);
       const px = fontSizePt(el.size) * view.ptPx;
-      addLabel(tex || ' ', g, el.pos, px, { rotate: el.rotate });
+      addLabel(tex || ' ', g, el.pos, px, { rotate: el.rotate }, null);
       if (!tex) node.append(s('circle', { ...view.toScreen(g), r: 3, fill: '#aaa' }));
       node.dataset.mode = resolveTextMode(el.text, el.mode);
       break;

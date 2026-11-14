@@ -22,7 +22,7 @@ import { generateSolid } from './solid/tikz.js';
 import { OutputPane } from './output.js';
 import { prepareLabels, onLabelsReady } from './labels.js';
 import { helpContent } from './help.js';
-import { FIGURE_SAMPLES, GRAPH_SAMPLES, SOLID_SAMPLES } from './samples.js';
+import { FIGURE_SAMPLES, GRAPH_SAMPLES, SOLID_SAMPLES, MATH_SAMPLES } from './samples.js';
 
 const DOC_KEY = 'picture-to-tikz:doc:v1';
 const UI_KEY = 'picture-to-tikz:ui';
@@ -58,8 +58,8 @@ function initialState() {
       math: validMath(saved.math) ? localizeMathDoc(saved.math) : createMathDoc(),
     };
   }
-  // 初回はサンプルを表示してできることが分かるようにする (数式は空から)
-  return { figure: FIGURE_SAMPLES[0].build(), solid: SOLID_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: createMathDoc() };
+  // 初回はサンプルを表示してできることが分かるようにする
+  return { figure: FIGURE_SAMPLES[0].build(), solid: SOLID_SAMPLES[0].build(), graph: GRAPH_SAMPLES[0].build(), math: MATH_SAMPLES[0].build() };
 }
 
 /** 作図ツールを持つモード (平面図形・立体図形) */
@@ -318,10 +318,8 @@ function setMode(mode) {
 }
 
 function renderSamples() {
-  // 数式モードにはサンプルがない (ボタンごと隠す)
-  if (ui.mode === 'math') return;
-  const list = { figure: FIGURE_SAMPLES, solid: SOLID_SAMPLES, graph: GRAPH_SAMPLES }[ui.mode];
-  const title = { figure: '平面図形のサンプル', solid: '立体図形のサンプル', graph: 'グラフのサンプル' }[ui.mode];
+  const list = { figure: FIGURE_SAMPLES, solid: SOLID_SAMPLES, graph: GRAPH_SAMPLES, math: MATH_SAMPLES }[ui.mode];
+  const title = { figure: '平面図形のサンプル', solid: '立体図形のサンプル', graph: 'グラフのサンプル', math: '数式のサンプル' }[ui.mode];
   $('#samples-menu').replaceChildren(
     h('div', { class: 'menu-title' }, title),
     ...list.map((sm) =>
@@ -337,7 +335,7 @@ function renderSamples() {
             const ed = ui.mode === 'solid' ? solid : figure;
             ed.setSelection([]);
             requestAnimationFrame(() => ed.fit());
-          } else graph.select(null);
+          } else if (ui.mode === 'graph') graph.select(null);
         },
       }, sm.label),
     ),
@@ -441,7 +439,7 @@ function buildHeader() {
     h('button', { type: 'button', id: 'btn-undo', class: 'btn ghost icon-only', title: '元に戻す (Ctrl+Z)', onclick: undo }, icon('undo')),
     h('button', { type: 'button', id: 'btn-redo', class: 'btn ghost icon-only', title: 'やり直す (Ctrl+Shift+Z / Ctrl+Y)', onclick: redo }, icon('redo')),
     h('span', { class: 'divider' }),
-    h('div', { class: 'menu-anchor not-math' }, samplesBtn, h('div', { id: 'samples-menu', class: 'menu', hidden: true })),
+    h('div', { class: 'menu-anchor' }, samplesBtn, h('div', { id: 'samples-menu', class: 'menu', hidden: true })),
     h('button', { type: 'button', class: 'btn ghost', title: '新しく始める', onclick: newDocument }, icon('file'), '新規'),
     h('button', { type: 'button', class: 'btn ghost', title: '保存したファイル (.json) を開く', onclick: () => fileInput.click() }, icon('open'), '開く'),
     h('button', { type: 'button', class: 'btn ghost', title: '作業内容を .json で保存 (再編集用)', onclick: saveFile }, icon('save'), '保存'),

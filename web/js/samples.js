@@ -3,6 +3,7 @@
 import { createFigureDoc, createElement as E, freePoint } from './figure/model.js';
 import { createGraphDoc, createSeries } from './graph/model.js';
 import { createSolidDoc, createSolidElement as S, derivedVertexIndices } from './solid/model.js';
+import { createMathDoc, createBlock } from './math/model.js';
 
 /** 図のサンプルを組み立てる. P(x, y, props) は点を作って id を返す (点は打たず、名前だけ) */
 function figure(build) {
@@ -63,25 +64,6 @@ export const FIGURE_SAMPLES = [
         add(E('segment', { a: O, b: A, label: '\\vec{a}', labelPos: 'below right', style: arrow }));
         add(E('segment', { a: O, b: B, label: '\\vec{b}', labelPos: 'left', style: arrow }));
         add(E('segment', { a: O, b: C, label: '\\vec{a}+\\vec{b}', labelPos: 'above left', style: { ...arrow, width: 'very thick' } }));
-      }),
-  },
-  {
-    id: 'flow',
-    label: '処理の流れ (日本語・矢印)',
-    build: () =>
-      figure((add, P) => {
-        const box = (x, label) => {
-          add(E('rect', { a: P(x, 0), b: P(x + 2.5, 1.2), rounded: 4, style: { width: 'thick' } }));
-          add(E('text', { x: x + 1.25, y: 0.6, text: label }));
-        };
-        const arrow = (x1, x2) => add(E('segment', { a: P(x1, 0.6), b: P(x2, 0.6), style: { arrow: '->', arrowHead: 'Stealth', width: 'thick' } }));
-        box(0, '入力');
-        arrow(2.5, 3.5);
-        box(3.5, '処理');
-        arrow(6, 7);
-        box(7, '出力');
-        add(E('segment', { a: P(4.75, 0), b: P(4.75, -1.2), style: { dash: 'dashed', arrow: '->' } }));
-        add(E('text', { x: 4.75, y: -1.5, text: 'ログ保存', size: 'small', pos: 'below' }));
       }),
   },
 ];
@@ -213,24 +195,33 @@ export const GRAPH_SAMPLES = [
       return doc;
     },
   },
+];
+
+
+/** 数式モードのサンプル: 高校の問題 (文章・別行立ての数式・解答欄の余白) */
+export const MATH_SAMPLES = [
   {
-    id: 'experiment',
-    label: '実験データ (日本語ラベル)',
+    id: 'trig-sum',
+    label: '三角関数の最大・最小 (t = sin x + cos x)',
     build() {
-      const doc = createGraphDoc();
-      Object.assign(doc.axis, {
-        xmin: 0, xmax: 6, ymin: 0, ymax: 30, lines: 'box', xlabel: '時間 t [s]', ylabel: '距離 d [m]',
-        width: 9, height: 6.5, legend: 'north west', origin: false,
-      });
-      doc.series.push(
-        createSeries('data', doc, {
-          points: [[0.5, 2.1], [1, 4.8], [2, 10.3], [3, 14.6], [4, 20.4], [5, 24.8]].map(([x, y]) => ({ x, y })),
-          mode: 'markers', mark: 'o', legend: '測定値',
-        }),
-        createSeries('function', doc, { expr: '4.98x', from: 0, to: 6, legend: '近似直線 $d = 4.98t$', width: 'semithick', dash: 'solid' }),
-      );
+      const doc = createMathDoc();
+      const T = (content) => createBlock('text', content);
+      const space = (lines) => createBlock('space', String(lines));
+      doc.blocks = [
+        T('　実数 $x$ に対し，関数 $f(x)$ を'),
+        createBlock('display', 'f(x)=\\sin^3x+\\cos^3x+4\\sin x\\cos x'),
+        T('により定める。また，$t=\\sin x+\\cos x$ とおく。次の (i)〜(iv) については答えだけでなく途中経過も書くこと。'),
+        space(2),
+        T('(i)　$\\sin x\\cos x$ を $t$ を用いて表せ。'),
+        space(3),
+        T('(ii)　$f(x)$ を $t$ を用いて表せ。'),
+        space(3),
+        T('(iii)　$x$ がすべての実数を動くとき，$t$ のとりうる値の範囲を求めよ。'),
+        space(3),
+        T('(iv)　$x$ がすべての実数を動くとき，$f(x)$ の最大値と最小値をそれぞれ求めよ。'),
+        space(3),
+      ];
       return doc;
     },
   },
 ];
-

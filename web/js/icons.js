@@ -64,6 +64,7 @@ export const ICONS = {
   mtext: icon('<path d="M3.5 5.5h13M3.5 9.5h8M3.5 13.5h13"/>'),
   mdisplay: icon('<path d="M3.5 4.5h13M7 10h6M3.5 15.5h13" /><path d="M9 8v4" stroke-width="1.3"/>'),
   mequation: icon('<path d="M3.5 10h8M6 7.5h3M6 12.5h3"/><path d="M14 8.5h2.5v3H14z"/>'),
+  mspace: icon('<path d="M3.5 4h13M3.5 16h13"/><path d="M10 6.5v7M8 8.5l2-2 2 2M8 11.5l2 2 2-2" stroke-width="1.3"/>'),
   malign: icon('<path d="M3.5 6h6M3.5 10h6M3.5 14h6M12 6h4.5M12 10h4.5M12 14h4.5"/>'),
   graph: icon('<path d="M3 3v14h14"/><path d="M5 14c3-8 6-9 11-10"/>'),
   plus: icon('<path d="M10 4v12M4 10h12"/>'),

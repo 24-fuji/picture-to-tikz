@@ -1,7 +1,7 @@
 // 図モードの要素 → TikZ コード変換 (DOM 非依存)
 
 import { fmt } from '../util.js';
-import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine, directionToPosition, needsAmssymb } from '../tex.js';
+import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine, directionToPosition, needsAmssymb, labelShift, shiftOptions } from '../tex.js';
 import {
   resolveFigure,
   figureExtent,
@@ -59,6 +59,11 @@ class Context {
     this.libraries = new Set();
     this.names = new NameRegistry();
     this.pointNames = new Map(); // 点の id → \\coordinate の名前
+  }
+
+  /** ドラッグで動かしたラベルの xshift / yshift (ノードのずらしは図の拡大率に関係なく pt のまま) */
+  shift(el, key = 'main') {
+    return shiftOptions(labelShift(el, key));
   }
 
   /** 点の参照: 名前を付けた点は "(A)"、それ以外は座標 */
@@ -129,9 +134,10 @@ function pointToTikz(el, ctx) {
   const colorOpt = color === 'black' ? [] : [color];
   const label = labelToTeX(el.label, el.labelMode);
   const pos = pointLabelPosition(ctx.doc, ctx.geo, el);
-  if (!el.dot) return label ? [`\\node${opts([pos, ...colorOpt])} at ${ref} {${label}};`] : [];
+  const sh = ctx.shift(el);
+  if (!el.dot) return label ? [`\\node${opts([pos, ...sh, ...colorOpt])} at ${ref} {${label}};`] : [];
   const radius = `circle[radius=${fmt(el.size, 1)}pt]`;
-  const tail = label ? ` ${node([pos], label)}` : '';
+  const tail = label ? ` ${node([pos, ...sh], label)}` : '';
   if (el.hollow) return [`\\draw${opts([...colorOpt, 'fill=white'])} ${ref} ${radius}${tail};`];
   return [`\\fill${opts(colorOpt)} ${ref} ${radius}${tail};`];
 }
@@ -141,7 +147,7 @@ function segmentToTikz(el, ctx, g) {
   let mid = ' -- ';
   if (label) {
     const pos = el.sloped ? (el.labelPos === 'auto' ? 'above' : el.labelPos) : segmentLabelPosition(el, g);
-    mid = ` -- ${node(el.sloped ? [pos, 'sloped'] : [pos], label)} `;
+    mid = ` -- ${node(el.sloped ? [pos, 'sloped'] : [pos, ...ctx.shift(el)], label)} `;
   }
   return [`${pathCommand(el.style, ctx, { fillable: false, arrows: true })} ${ctx.ref(el.a)}${mid}${ctx.ref(el.b)};`];
 }
@@ -152,7 +158,7 @@ function lineToTikz(el, ctx, g) {
   if (!ends) return [];
   const label = labelToTeX(el.label, el.labelMode);
   const pos = lineLabelPosition(ends);
-  const mid = label ? ` -- ${node([`pos=${LINE_LABEL_AT}`, pos], label)} ` : ' -- ';
+  const mid = label ? ` -- ${node([`pos=${LINE_LABEL_AT}`, pos, ...ctx.shift(el)], label)} ` : ' -- ';
   return [`${pathCommand(el.style, ctx, { fillable: false, arrows: true })} ${ctx.c(ends[0])}${mid}${ctx.c(ends[1])};`];
 }
 
@@ -172,7 +178,7 @@ function polygonToTikz(el, ctx, g) {
   for (let i = 0; i < edgeCount; i++) {
     const target = i + 1 < pts.length ? refs[i + 1] : 'cycle';
     const lab = edgeLabels[i];
-    parts.push(lab ? `-- ${node([edgeLabelPosition(pts, i, el.closed)], lab)} ${target}` : `-- ${target}`);
+    parts.push(lab ? `-- ${node([edgeLabelPosition(pts, i, el.closed), ...ctx.shift(el, `e${i}`)], lab)} ${target}` : `-- ${target}`);
   }
   const oneLine = `${cmd} ${refs[0]} ${parts.join(' ')};`;
   if (oneLine.length <= 90 || parts.length < 2) {
@@ -231,7 +237,7 @@ function angleToTikz(el, ctx, g) {
     }
   }
   const label = labelToTeX(el.label, el.labelMode);
-  if (label) lines.push(`\\node${opts(labelColor(el, ctx))} at ${ctx.c(angleLabelPoint(el, g))} {${label}};`);
+  if (label) lines.push(`\\node${opts([...ctx.shift(el), ...labelColor(el, ctx)])} at ${ctx.c(angleLabelPoint(el, g))} {${label}};`);
   return lines;
 }
 
