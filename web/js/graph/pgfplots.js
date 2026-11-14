@@ -166,15 +166,10 @@ export function generateGraph(doc, { standalone = true, comments = true, digits 
   a.push('scale only axis', `width=${n(ax.width)}cm, height=${n(ax.height)}cm`);
   if (ax.lines && ax.lines !== 'box') a.push(`axis lines=${ax.lines}`);
   a.push(`xmin=${n(ax.xmin)}, xmax=${n(ax.xmax)}`, `ymin=${n(ax.ymin)}, ymax=${n(ax.ymax)}`);
-  if (ax.tickLabels === false) {
-    // 目盛りも数字も書かない
-    a.push('ticks=none');
-  } else {
-    // 目盛りの線は描かず、数字だけ書く
-    a.push('major tick length=0pt');
-    a.push(`xtick distance=${n(tickStep(ax, 'x'))}, ytick distance=${n(tickStep(ax, 'y'))}`);
-    a.push('scaled ticks=false, tick label style={/pgf/number format/fixed, /pgf/number format/precision=4, /pgf/number format/1000 sep={}}');
-  }
+  // 目盛りの線は描かない (数字は書く)
+  a.push('major tick length=0pt');
+  a.push(`xtick distance=${n(tickStep(ax, 'x'))}, ytick distance=${n(tickStep(ax, 'y'))}`);
+  a.push('scaled ticks=false, tick label style={/pgf/number format/fixed, /pgf/number format/precision=4, /pgf/number format/1000 sep={}}');
   const xl = labelToTeX(ax.xlabel, 'auto');
   const yl = labelToTeX(ax.ylabel, 'auto');
   if (xl) a.push(`xlabel={${xl}}`);
