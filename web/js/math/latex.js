@@ -91,23 +91,14 @@ export function generateMath(doc, { standalone = true, comments = true } = {}) {
   if (needsLua) preamble.push('\\usepackage{luatexja} % 日本語用 (LuaLaTeX でコンパイル)');
   preamble.push('\\usepackage{amsmath, amssymb}');
 
-  /**
-   * kind: 'full' (表示用の文書全体) | 'body' (本文のみ) | 'compile' (プレビュー用).
-   * ブラウザ内の TeX (TikZJax) は tikzpicture の中身しか出力できないので、
-   * プレビュー用だけ文章全体を 1 つの node に入れる (内容は同じ).
-   */
+  /** kind: 'full' (文書全体) | 'body' (本文のみ) */
   const build = (kind, withComments) => {
     const out = [];
     const ranges = [];
     const full = kind !== 'body';
-    const wrap = kind === 'compile';
     const indent = full ? '  ' : '';
     if (kind === 'full') {
       out.push(`\\documentclass[varwidth=${width}cm, border=8pt]{standalone}`, ...preamble, '\\setlength{\\parindent}{0pt}', '\\begin{document}');
-      if (size) out.push(`${indent}${size}`);
-    } else if (wrap) {
-      out.push('\\documentclass[tikz, border=8pt]{standalone}', ...preamble, '\\setlength{\\parindent}{0pt}', '\\begin{document}');
-      out.push('\\begin{tikzpicture}', `\\node[anchor=north west, inner sep=0pt] {\\begin{minipage}{${width}cm}`);
       if (size) out.push(`${indent}${size}`);
     } else if (withComments) {
       out.push(`% プリアンブルに必要: ${preamble.map((l) => l.replace(/ %.*$/, '')).join(' ')}`);
@@ -123,7 +114,6 @@ export function generateMath(doc, { standalone = true, comments = true } = {}) {
       ranges.push({ id: b.id, start, end: out.length });
     });
     if (!blocks.length && withComments) out.push(`${indent}% (左の画面で文章や数式を書くとここにコードが出ます)`);
-    if (wrap) out.push('\\end{minipage}};', '\\end{tikzpicture}');
     if (full) out.push('\\end{document}');
     return { text: `${out.join('\n')}\n`, ranges };
   };
@@ -132,7 +122,7 @@ export function generateMath(doc, { standalone = true, comments = true } = {}) {
   return {
     code: shown.text,
     ranges: shown.ranges,
-    compileSource: build('compile', false).text,
+    compileSource: build('full', false).text,
     needsLua,
     requirements: ['amsmath', 'amssymb'],
     bodyLabel: '本文のみ',

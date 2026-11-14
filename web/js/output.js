@@ -1,4 +1,4 @@
-// 右側のペイン: TikZ コードの表示 (コピー・保存) と、ローカル TeX でコンパイルしたプレビュー
+// 右側のペイン: TikZ コードの表示 (コピー・保存) と、ブラウザ内 LuaLaTeX (日本語対応) でコンパイルしたプレビュー
 
 import { h, debounce, copyText, download, toast } from './util.js';
 import { ICONS } from './icons.js';
@@ -6,11 +6,13 @@ import { ICONS } from './icons.js';
 const PREF_KEY = 'picture-to-tikz:output';
 
 function loadPrefs() {
-  const defaults = { view: 'code', standalone: true, comments: true, auto: true, engine: 'auto', zoom: 'fit' };
+  const defaults = { view: 'code', standalone: true, comments: true, auto: true, zoom: 'fit' };
   try {
     const prefs = { ...defaults, ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') };
     // 以前の「両方」表示はプレビューにする
     if (!['code', 'preview'].includes(prefs.view)) prefs.view = 'preview';
+    // 以前の「エンジン」の選択は使わない (いつもブラウザ内 LuaLaTeX)
+    delete prefs.engine;
     return prefs;
   } catch {
     return defaults;
@@ -81,14 +83,12 @@ export class OutputPane {
     this.selection = new Set();
     this.compileSeq = 0;
     this.lastCompiled = null;
-    this.server = { checked: false, engines: [] };
     this.running = false;
     this.pending = false;
     this.lastPdf = null;
-    this.lastSvg = null;
     this.build();
     this.scheduleCompile = debounce(() => this.compile(), 900);
-    this.checkServer();
+    this.setStatus('ブラウザ内の LuaLaTeX (日本語対応) でコンパイルします。初回は約 140MB を読み込みます (2 回目からはすぐ)', 'muted');
   }
 
   savePrefs() {
@@ -157,22 +157,6 @@ export class OutputPane {
         if (this.prefs.auto) this.scheduleCompile();
       },
     });
-    this.engineSel = h(
-      'select',
-      {
-        title: '自動: ローカルの TeX があれば使い、なければブラウザ内の TeX を使う (日本語を含むときは LuaLaTeX)',
-        onchange: () => {
-          this.prefs.engine = this.engineSel.value;
-          this.savePrefs();
-          this.compile();
-        },
-      },
-      h('option', { value: 'auto' }, '自動'),
-      h('option', { value: 'browser' }, 'ブラウザ内 (軽量・日本語なし)'),
-      h('option', { value: 'browser-lua' }, 'ブラウザ内 LuaLaTeX (日本語対応)'),
-      h('option', { value: 'pdflatex' }, 'pdfLaTeX'),
-      h('option', { value: 'lualatex' }, 'LuaLaTeX'),
-    );
     this.zoomSel = h(
       'select',
       {
@@ -190,18 +174,15 @@ export class OutputPane {
     );
     this.compileBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => this.compile(true) }, h('span', { class: 'icon', innerHTML: ICONS.play }), 'コンパイル');
     this.pdfBtn = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => this.downloadPdf(), title: 'PDF を保存' }, 'PDF');
-    this.svgBtn = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => this.downloadSvg(), title: 'SVG を保存' }, 'SVG');
     this.pngBtn = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => this.downloadPng(), title: 'PNG を保存 (3 倍の解像度)' }, 'PNG');
     const previewBar = h(
       'div',
       { class: 'bar' },
       this.compileBtn,
       h('label', { class: 'check', title: '変更のたびに自動でコンパイル' }, this.autoBox, h('span', null, '自動')),
-      this.engineSel,
       h('span', { class: 'spacer' }),
       this.zoomSel,
       this.pdfBtn,
-      this.svgBtn,
       this.pngBtn,
     );
     this.statusEl = h('div', { class: 'preview-status' });
@@ -220,7 +201,6 @@ export class OutputPane {
     for (const b of this.codePanel.querySelectorAll('.seg-btn')) b.classList.toggle('active', String(this.prefs[b.dataset.key]) === b.dataset.value);
     this.commentsBox.checked = this.prefs.comments;
     this.autoBox.checked = this.prefs.auto;
-    this.engineSel.value = this.prefs.engine;
     this.zoomSel.value = this.prefs.zoom;
     this.body.dataset.view = this.prefs.view;
   }
@@ -302,85 +282,12 @@ export class OutputPane {
   /* ---------------- プレビュー ---------------- */
 
   key() {
-    return this.result ? `${this.resolveEngine()}\n${this.result.compileSource}` : null;
-  }
-
-  /**
-   * 実際に使うコンパイル方法.
-   * ローカルサーバ (python3 server.py) と TeX があればそれを使う. なければブラウザ内で、
-   * 日本語を含むときは LuaLaTeX (初回の読み込みが大きい)、それ以外は軽い TikZJax を使う.
-   */
-  resolveEngine() {
-    const e = this.prefs.engine;
-    if (e === 'browser' || e === 'browser-lua') return e;
-    if (this.server.engines.length) {
-      if (e === 'auto') return 'server:auto';
-      if (this.server.engines.includes(e)) return `server:${e}`;
-    }
-    return this.result?.needsLua ? 'browser-lua' : 'browser';
-  }
-
-  async checkServer() {
-    let engines = [];
-    // GitHub Pages には API が無いので問い合わせない
-    if (!location.hostname.endsWith('.github.io')) try {
-      // GitHub Pages など静的ホスティングでは api が無いので 404 になる
-      const res = await fetch(new URL('api/status', location.href));
-      if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
-        const data = await res.json();
-        engines = Object.entries(data.engines || {}).filter(([, ok]) => ok).map(([name]) => name);
-      }
-    } catch {
-      // サーバなし
-    }
-    this.server = { checked: true, engines };
-    for (const opt of this.engineSel.options) {
-      if (opt.value === 'pdflatex' || opt.value === 'lualatex') {
-        opt.disabled = !engines.includes(opt.value);
-        opt.textContent = `${opt.value === 'pdflatex' ? 'pdfLaTeX' : 'LuaLaTeX'}${engines.includes(opt.value) ? '' : ' (ローカルのみ)'}`;
-      }
-    }
-    if ((this.prefs.engine === 'pdflatex' || this.prefs.engine === 'lualatex') && !engines.includes(this.prefs.engine)) {
-      this.prefs.engine = 'auto';
-      this.syncControls();
-    }
-    this.setStatus(
-      engines.length
-        ? `ローカルの TeX (${engines.join(', ')}) でコンパイルします`
-        : 'ブラウザ内の TeX でコンパイルします。日本語を含むときは LuaLaTeX を使い、初回は約 140MB を読み込みます (2 回目からはすぐ)',
-      'muted',
-    );
-    if (this.prefs.view !== 'code' && this.result) this.compile();
+    return this.result ? this.result.compileSource : null;
   }
 
   setStatus(text, kind = '') {
     this.statusEl.textContent = text;
     this.statusEl.className = `preview-status ${kind}`;
-  }
-
-  async compileWithServer(engine, source) {
-    try {
-      const res = await fetch(new URL('api/compile', location.href), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source, engine }),
-      });
-      return await res.json();
-    } catch (err) {
-      return { ok: false, message: `サーバとの通信に失敗しました: ${err.message}` };
-    }
-  }
-
-  async compileInBrowser(source) {
-    try {
-      const { compileInBrowser, standaloneSvg } = await import('./browser-tex.js');
-      const data = await compileInBrowser(source);
-      // 表示・保存用にフォントを埋め込んだ単体の SVG にする
-      if (data.ok) data.svg = await standaloneSvg(data.svg);
-      return data;
-    } catch (err) {
-      return { ok: false, engine: 'ブラウザ内 TeX', message: err.message };
-    }
   }
 
   /** ブラウザ内 LuaLaTeX (日本語対応). PDF を作り、プレビュー用に画像にする */
@@ -398,13 +305,13 @@ export class OutputPane {
   }
 
   async compile(force = false) {
-    if (!this.result || !this.server.checked) return;
+    if (!this.result) return;
     const key = this.key();
-    // 始めた時点の文書とエンジンでコンパイルする (読み込みを待つ間に図が変わっても、組み合わせがずれないように)
+    // 始めた時点の文書でコンパイルする (読み込みを待つ間に図が変わっても、ずれないように)
     const source = this.result.compileSource;
     if (!force && key === this.lastCompiled) return;
     this.scheduleCompile.cancel?.();
-    // 実行中なら終わってからもう一度 (ブラウザ内 TeX は 1 つずつしか動かせない)
+    // 実行中なら終わってからもう一度 (ブラウザ内 LuaLaTeX は 1 つずつしか動かせない)
     if (this.running) {
       this.pending = true;
       return;
@@ -412,10 +319,9 @@ export class OutputPane {
     this.running = true;
     this.compileBtn.disabled = true;
     this.previewStage.classList.add('busy');
-    const engine = this.resolveEngine();
-    this.setStatus({ browser: 'ブラウザ内の TeX でコンパイル中…', 'browser-lua': 'ブラウザ内 LuaLaTeX でコンパイル中…' }[engine] || 'コンパイル中…', 'busy');
+    this.setStatus('ブラウザ内 LuaLaTeX でコンパイル中…', 'busy');
     const started = performance.now();
-    const data = engine === 'browser' ? await this.compileInBrowser(source) : engine === 'browser-lua' ? await this.compileInBrowserLua(source) : await this.compileWithServer(engine.slice(7), source);
+    const data = await this.compileInBrowserLua(source);
     this.running = false;
     this.compileBtn.disabled = false;
     this.previewStage.classList.remove('busy');
@@ -423,20 +329,15 @@ export class OutputPane {
     this.previewStage.classList.toggle('stale', key !== this.key());
 
     if (data.ok) {
-      // PDF はサーバからは base64、ブラウザ内 LuaLaTeX からはバイト列で届く
-      this.lastPdf = typeof data.pdf === 'string' ? Uint8Array.from(atob(data.pdf), (c) => c.charCodeAt(0)) : data.pdf || null;
-      this.lastSvg = data.svg || null;
+      this.lastPdf = data.pdf || null;
       if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
-      this.previewUrl = data.svg ? URL.createObjectURL(new Blob([data.svg], { type: 'image/svg+xml' })) : data.png;
+      this.previewUrl = data.png;
       this.previewImg.src = this.previewUrl;
       this.previewStage.classList.add('has-image');
       this.pdfBtn.disabled = !this.lastPdf;
-      this.pdfBtn.title = this.lastPdf ? 'PDF を保存' : 'PDF はローカルの TeX かブラウザ内 LuaLaTeX を使うときに保存できます';
-      this.svgBtn.disabled = !this.lastSvg;
-      this.svgBtn.title = this.lastSvg ? 'SVG を保存' : 'SVG は軽量のブラウザ内 TeX かローカルの TeX を使うときに保存できます';
-      this.pngBtn.disabled = !this.lastSvg && !this.lastPdf;
+      this.pngBtn.disabled = !this.lastPdf;
       this.errorEl.replaceChildren();
-      const ms = data.cached ? 'キャッシュ' : `${Math.round(data.ms ?? performance.now() - started)} ms`;
+      const ms = `${Math.round(data.ms ?? performance.now() - started)} ms`;
       this.setStatus(`✓ ${data.engine} でコンパイルしました (${ms})`, 'ok');
       this.applyZoom();
     } else {
@@ -491,17 +392,11 @@ export class OutputPane {
     if (this.lastPdf) download(`${this.result?.baseName || 'figure'}.pdf`, new Blob([this.lastPdf], { type: 'application/pdf' }));
   }
 
-  downloadSvg() {
-    if (this.lastSvg) download(`${this.result?.baseName || 'figure'}.svg`, this.lastSvg, 'image/svg+xml');
-  }
-
   async downloadPng() {
-    if (!this.lastSvg && !this.lastPdf) return;
+    if (!this.lastPdf) return;
     try {
-      let png;
-      if (this.lastSvg) png = await (await import('./browser-tex.js')).svgToPng(this.lastSvg);
-      // PDF しかないとき (ブラウザ内 LuaLaTeX) は PDF.js で 3 倍の解像度にする
-      else png = await (await import('./browser-lualatex.js')).pdfToPng(this.lastPdf, 3);
+      // PDF.js で 3 倍の解像度にする
+      const png = await (await import('./browser-lualatex.js')).pdfToPng(this.lastPdf, 3);
       download(`${this.result?.baseName || 'figure'}.png`, png);
     } catch (err) {
       toast(`PNG に変換できませんでした: ${err.message}`, 'error');

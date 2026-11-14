@@ -38,6 +38,7 @@ export function createGraphDoc() {
       title: '',
       xtick: '',
       ytick: '',
+      tickLabels: true,
       width: 7,
       height: 6,
       equal: false,

@@ -20,15 +20,13 @@ tikzで図を実装するのは面倒な点が多いのでui上で作成した�
 **https://24-fuji.github.io/picture-to-tikz/ を開くだけで使えます。** インストールは不要です。
 
 - 作図・コード生成・コピーはすべてブラウザ内で動きます
-- プレビューは **ブラウザ内の TeX (WebAssembly)** でコンパイルします。TeX のインストールもサーバも不要です
-  - 日本語を含むときは **ブラウザ内 LuaLaTeX** (TeX Live 2026 + luatexja + 原ノ味フォント) を使います。初回は約 140MB を読み込み、1 回のコンパイルは数秒です。2 回目からはブラウザのキャッシュを使います。PDF・PNG で保存できます
-  - 日本語を含まないときは軽い TikZJax (初回約 6MB, 1 秒ほど) を使います。プレビューの「エンジン」で、どちらかに固定することもできます
+- プレビューはすべて **ブラウザ内 LuaLaTeX** (WebAssembly, TeX Live 2026 + luatexja + 原ノ味フォント) でコンパイルします。日本語を含む図も含まない図も同じです。TeX のインストールもサーバも不要で、エンジンを選ぶ必要もありません
+  - 初回は約 140MB を読み込み、1 回のコンパイルは数秒です。2 回目からはブラウザのキャッシュを使います。PDF・PNG で保存できます
 
 ### (任意) ローカルで動かす
 
-TeX Live がある環境で `python3 server.py` を実行して http://127.0.0.1:8000/ を開くと、プレビューにローカルの pdfLaTeX / LuaLaTeX を使います。
-TeX がない環境でブラウザ内 LuaLaTeX を使うときは、先に `npm run fetch-lualatex` で、そのファイル (約 140MB) を `web/vendor/busytex/` に置いてください (リポジトリが非公開の間は `GITHUB_TOKEN=$(gh auth token) npm run fetch-lualatex`)。
-TeX がなければ `docker compose up --build` で TeX 込みの環境を作れます。プレビューの「エンジン」で「ブラウザ内 TeX」を選ぶこともできます。
+先に `npm run fetch-lualatex` で、ブラウザ内 LuaLaTeX のファイル (約 140MB) を `web/vendor/busytex/` に置きます (リポジトリが非公開の間は `GITHUB_TOKEN=$(gh auth token) npm run fetch-lualatex`)。
+そのあと `python3 server.py` (または `docker compose up --build`) を実行して http://127.0.0.1:8000/ を開きます。サーバは `web/` のファイルを配信するだけで、TeX のインストールは不要です。
 
 ## できること
 
@@ -96,9 +94,9 @@ TikZ への変換:
 
 - **関数** `y = f(x)`: 式は見たまま入力します (分数・ルート・累乗・sin・log・π・絶対値など)。対数は高校と同じく底を書き (log₂x、log_{1/2}x)、底のない log x は自然対数として扱い、凡例でも log x と書きます。内部では `2x^2 - 3x + 1` のような式に変換し、`sin(x)` は pgfplots 用に `sin(deg(x))` へ、`-x^2` は `-(x^2)` へ変換します。凡例は式から `$y = 2x^{2} - 3x + 1$` を自動生成
 - **媒介変数** `(x(t), y(t))`、**データ点** (グラフ上のクリックで追加、ドラッグで移動)、**面積の塗りつぶし** (`\closedcycle`)、**点・注記** (軸への点線付き)、**補助線** (`x = a`, `y = b`)
-- グラフは座標軸と目盛りだけの上に描きます (グリッドは描かず、出力にも `grid=` を付けません)
-- 軸の形 (中央で交差 / 枠 / L 字)、表示範囲、目盛り間隔、軸ラベル、タイトル、大きさ、縦横比、凡例の位置
-- 画面のグラフは pgfplots と同じ寸法で描きます: 軸の枠は「幅 × 高さ」ちょうど (`scale only axis`)、目盛り間隔・目盛りの数字の書き方・軸の名前の位置は出力に必ず書き、凡例・目盛り・矢印も pgfplots の決まりと同じ大きさです
+- グラフは座標軸の上に描きます。グリッドも目盛りの線も描きません (出力は `major tick length=0pt`)。目盛りの数字は書き、「目盛りの数字を書く」をオフにすると数字も消えます (`ticks=none`)
+- 軸の形 (中央で交差 / 枠 / L 字)、表示範囲、目盛りの数字の間隔、軸ラベル、タイトル、大きさ、縦横比、凡例の位置
+- 画面のグラフは pgfplots と同じ寸法で描きます: 軸の枠は「幅 × 高さ」ちょうど (`scale only axis`)、目盛り間隔・目盛りの数字の書き方・軸の名前の位置は出力に必ず書き、凡例・矢印も pgfplots の決まりと同じ大きさです
 
 ### 数式モード (文章 + 数式)
 
@@ -157,10 +155,10 @@ TikZ への変換:
 
 ## 構成
 
-ビルド不要で、CDN など外部への通信もしません (TikZJax もリポジトリに同梱)。
+ビルド不要で、CDN など外部への通信もしません。
 
 ```
-server.py              (任意) ローカル TeX でコンパイルする API (Python 標準ライブラリのみ)
+server.py              (任意) ローカルで web/ を配信するサーバ (Python 標準ライブラリのみ)
 web/                   GitHub Pages で公開するのはこのフォルダだけ
   index.html
   css/style.css
@@ -168,9 +166,8 @@ web/                   GitHub Pages で公開するのはこのフォルダだ�
     main.js            画面の組み立て・ショートカット・保存
     store.js           状態と元に戻す/やり直す
     tex.js             色・線種・文字の判定と TeX エスケープ (DOM 非依存)
-    output.js          右側のコード表示とプレビュー (ローカル TeX があれば使い、なければブラウザ内 TeX)
-    browser-tex.js     ブラウザ内 TeX (TikZJax) でのコンパイル
-  vendor/tikzjax/      同梱した TikZJax (GPL-3.0-or-later, 詳細は vendor/tikzjax/README.md)
+    output.js          右側のコード表示とプレビュー (ブラウザ内 LuaLaTeX)
+    browser-lualatex.js ブラウザ内 LuaLaTeX でのコンパイルと、PDF の画像化
   vendor/mathlive/     同梱した MathLive (数式の見たまま編集, MIT, 詳細は vendor/mathlive/README.md)
   vendor/pdfjs/        同梱した PDF.js (ブラウザ内 LuaLaTeX の PDF を画像にする, Apache-2.0)
   vendor/busytex/      ブラウザ内 LuaLaTeX (git には入れずリリースから取得. 出どころとライセンスは vendor/busytex/README.md)
@@ -185,11 +182,6 @@ Dockerfile, compose.yaml
 
 変換は `データ → コード` の一方向で、コード生成部分 (`figure/tikz.js`, `solid/tikz.js`, `graph/pgfplots.js`, `graph/expr.js`, `math/latex.js`, `tex.js`) は DOM に依存しないので Node からもテストできます。
 
-ローカルサーバの API:
-
-- `GET /api/status` … 使える TeX エンジン
-- `POST /api/compile` `{"source": "...", "engine": "auto"}` … `-no-shell-escape`・タイムアウト付きでコンパイルし、SVG と PDF (base64) を返します。既定では 127.0.0.1 でだけ待ち受けます
-
 ## テスト
 
 ```sh
@@ -202,7 +194,7 @@ docker run --rm -v "$PWD":/app -w /app node:22-bookworm node --test tests/unit.t
 
 ## デモで分かったこと・制約
 
-- 基本的な作図 (点・線・多角形・円・角度・ラベル・数式) とグラフ (関数・データ・注記) は、AI なしの規則ベースで実用的なコードにできます。同梱の平面図形・グラフのサンプル (各 3 種) はすべて pdfLaTeX / LuaLaTeX でコンパイルできることを確認しています。立体図形のサンプル 5 種は、同梱のブラウザ内 TeX でコンパイルできることを確認しています
+- 基本的な作図 (点・線・多角形・円・角度・ラベル・数式) とグラフ (関数・データ・注記) は、AI なしの規則ベースで実用的なコードにできます。同梱のサンプル (平面図形・グラフ各 3 種、立体図形 5 種、数式 1 種) はすべてブラウザ内 LuaLaTeX でコンパイルできることを確認しています
 - 変換は一方向です。手で書き換えた TikZ コードを画面に読み戻す機能はありません (TikZ の文法は自由度が高いので、読み戻すなら「このツールが出力する範囲」に限るのが現実的です)
 - 作図エリアは TeX の出力と同じ寸法で描きます。線・枠・矢印は TikZ / pgfplots の定義と同じ形と長さ、文字は TeX と同じ寸法 (欧文・数式は Computer Modern と同じ寸法の KaTeX フォントを MathLive で組み、和文は luatexja と同じ字幅・高さと和欧文間の空き) で、TikZ のノードと同じ規則 (inner sep・outer sep・anchor) で置きます。変わるのは書体だけです
 - 編集画面とコンパイル結果を同じ縮尺で重ねて確認しています。数式の幅の差は 1 つの式で平均 0.1pt 程度です (上付き文字の字形の差など)

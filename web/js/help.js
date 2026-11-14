@@ -56,7 +56,7 @@ const common = () =>
     'コードの出力・保存',
     false,
     list(
-      '右側は「コード」と「プレビュー」をタブで切り替えます。プレビューは TeX でコンパイルした結果で、TeX のインストールは不要です。日本語を含むときはブラウザ内 LuaLaTeX を使います (初回は約 140MB を読み込むので少し待ちます。2 回目からはすぐ)',
+      '右側は「コード」と「プレビュー」をタブで切り替えます。プレビューはブラウザ内の LuaLaTeX (日本語対応) でコンパイルした結果で、TeX のインストールは不要です (初回は約 140MB を読み込むので少し待ちます。2 回目からはすぐ)',
       'プレビューの「PDF」「PNG」で、プリントに貼る画像や PDF を保存できます',
       '作図エリアの線・枠・文字の位置は、TeX でコンパイルした結果と同じ寸法で描いています (変わるのは文字の書体だけです)',
       '「文書全体」はそのままコンパイルできる文書、「tikzpicture のみ」「本文のみ」は自分の文書に貼る部分です。コピーか .tex で保存します',
@@ -75,7 +75,6 @@ const licenses = () =>
     false,
     list(
       [link('https://github.com/TeXlyre/texlyre-busytex', 'TeXlyre-BusyTeX'), ' (ブラウザ内 LuaLaTeX, TeX Live 2026): AGPL-3.0。変更せずに配布しています。ソース: ', link('https://github.com/TeXlyre/texlyre-busytex-build', 'texlyre-busytex-build'), '、', link('vendor/busytex/LICENSE-busytex.txt', 'ライセンス'), '、', link('vendor/busytex/README.md', '詳細')],
-      [link('https://github.com/drgrice1/tikzjax', 'TikZJax'), ' (軽量のブラウザ内 TeX): GPL-3.0-or-later'],
       [link('https://github.com/arnog/mathlive', 'MathLive'), ' (数式の見たまま入力): MIT'],
       [link('https://github.com/mozilla/pdf.js', 'PDF.js'), ' (PDF の表示): Apache-2.0'],
       [link('https://ctan.org/pkg/luatexja', 'LuaTeX-ja'), ': BSD-3-Clause、', link('https://github.com/trueroad/HaranoAjiFonts', '原ノ味フォント'), ': SIL OFL 1.1、そのほかの TeX のパッケージはそれぞれのライセンス'],
