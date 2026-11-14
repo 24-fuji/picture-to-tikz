@@ -1,3 +1,6 @@
 tests/out/
 __pycache__/
 *.pyc
+node_modules/
+web/vendor/busytex/*
+!web/vendor/busytex/README.md

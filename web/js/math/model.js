@@ -1,6 +1,7 @@
 // 数式モードの文書定義 (DOM 非依存)
 
 import { uid } from '../util.js';
+import { plainText } from '../tex.js';
 
 /** ブロックの種類: 文章は文と数式 ($...$) を混在して書ける */
 export const BLOCK_KINDS = {
@@ -38,7 +39,9 @@ export function createBlock(kind = 'text', content = '') {
 
 export function blockName(block, index) {
   if (block.name) return block.name;
-  const head = block.content.trim().split('\n')[0].slice(0, 16);
+  // 見出しは読みやすい形で (数式は x² のように. TeX の書き方は見せない)
+  const first = block.content.trim().split('\n')[0];
+  const head = plainText(block.kind === 'text' ? first : `$${first}$`).slice(0, 16);
   return `${BLOCK_KINDS[block.kind]?.label ?? '数式'} ${index + 1}${head ? ` (${head})` : ''}`;
 }
 

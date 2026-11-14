@@ -20,12 +20,14 @@ tikzで図を実装するのは面倒な点が多いのでui上で作成した�
 **https://24-fuji.github.io/picture-to-tikz/ を開くだけで使えます。** インストールは不要です。
 
 - 作図・コード生成・コピーはすべてブラウザ内で動きます
-- プレビューは、同梱した **ブラウザ内の TeX (TikZJax, WebAssembly)** でコンパイルします。TeX のインストールもサーバも不要です。初回だけ約 6MB を読み込みます
-- ブラウザ内の TeX は日本語 (luatexja) に対応していません。日本語を含む図もコードは正しく出力されますが、プレビューには下の「ローカルで動かす」が必要です
+- プレビューは **ブラウザ内の TeX (WebAssembly)** でコンパイルします。TeX のインストールもサーバも不要です
+  - 日本語を含むときは **ブラウザ内 LuaLaTeX** (TeX Live 2026 + luatexja + 原ノ味フォント) を使います。初回は約 140MB を読み込み、1 回のコンパイルは数秒です。2 回目からはブラウザのキャッシュを使います。PDF・PNG で保存できます
+  - 日本語を含まないときは軽い TikZJax (初回約 6MB, 1 秒ほど) を使います。プレビューの「エンジン」で、どちらかに固定することもできます
 
 ### (任意) ローカルで動かす
 
-TeX Live がある環境で `python3 server.py` を実行して http://127.0.0.1:8000/ を開くと、プレビューにローカルの pdfLaTeX / LuaLaTeX を使います (日本語入りの図のプレビュー、PDF 保存ができます)。
+TeX Live がある環境で `python3 server.py` を実行して http://127.0.0.1:8000/ を開くと、プレビューにローカルの pdfLaTeX / LuaLaTeX を使います。
+TeX がない環境でブラウザ内 LuaLaTeX を使うときは、先に `npm run fetch-lualatex` で、そのファイル (約 140MB) を `web/vendor/busytex/` に置いてください (リポジトリが非公開の間は `GITHUB_TOKEN=$(gh auth token) npm run fetch-lualatex`)。
 TeX がなければ `docker compose up --build` で TeX 込みの環境を作れます。プレビューの「エンジン」で「ブラウザ内 TeX」を選ぶこともできます。
 
 ## できること
@@ -164,11 +166,14 @@ web/                   GitHub Pages で公開するのはこのフォルダだ�
     browser-tex.js     ブラウザ内 TeX (TikZJax) でのコンパイル
   vendor/tikzjax/      同梱した TikZJax (GPL-3.0-or-later, 詳細は vendor/tikzjax/README.md)
   vendor/mathlive/     同梱した MathLive (数式の見たまま編集, MIT, 詳細は vendor/mathlive/README.md)
+  vendor/pdfjs/        同梱した PDF.js (ブラウザ内 LuaLaTeX の PDF を画像にする, Apache-2.0)
+  vendor/busytex/      ブラウザ内 LuaLaTeX (git には入れずリリースから取得. 出どころとライセンスは vendor/busytex/README.md)
     figure/            平面図形モード: model (データと幾何), tikz (コード生成), render (画面描画), editor, inspector, layers
     solid/             立体図形モード: model (3 次元の幾何・投影・見えない線の判定), tikz (コード生成), editor, inspector
     graph/             グラフモード: expr (数式パーサ), model, pgfplots (コード生成), editor, inspector
     math/              数式モード: model (ブロックと記号パレット), latex (コード生成), editor
 tests/                 変換ロジックの単体テストとサンプルの書き出し
+tools/lualatex/        ブラウザ内 LuaLaTeX のファイル (日本語用の追加分とフォントのキャッシュ) を作る・取ってくるスクリプト
 Dockerfile, compose.yaml
 ```
 

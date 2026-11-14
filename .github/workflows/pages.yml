@@ -24,6 +24,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # ブラウザ内 LuaLaTeX のファイル (約 140MB) は git に入れず、リリースから取ってくる
+      - name: Fetch in-browser LuaLaTeX assets
+        run: node tools/lualatex/fetch-assets.mjs
+        env:
+          # リポジトリが非公開でもリリースのファイルを取れるように
+          GITHUB_TOKEN: ${{ github.token }}
+
       - name: Upload web/ as Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

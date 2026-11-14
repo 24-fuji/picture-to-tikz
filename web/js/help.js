@@ -56,11 +56,28 @@ const common = () =>
     'コードの出力・保存',
     false,
     list(
-      ['右側は「コード」と「プレビュー」をタブで切り替えます。プレビューは TeX でコンパイルした結果です (ローカルの TeX がなければブラウザ内 TeX。日本語は ', code('python3 server.py'), ' で動かしたときだけ)'],
+      '右側は「コード」と「プレビュー」をタブで切り替えます。プレビューは TeX でコンパイルした結果で、TeX のインストールは不要です。日本語を含むときはブラウザ内 LuaLaTeX を使います (初回は約 140MB を読み込むので少し待ちます。2 回目からはすぐ)',
+      'プレビューの「PDF」「PNG」で、プリントに貼る画像や PDF を保存できます',
       '「文書全体」はそのままコンパイルできる文書、「tikzpicture のみ」「本文のみ」は自分の文書に貼る部分です。コピーか .tex で保存します',
       'ヘッダーの「保存」で作業内容を .json に保存し、「開く」で続きから編集できます。作業内容はブラウザにも自動で保存されます',
       ['設定 (プロパティ・グラフの設定・数式の記号) は、作図エリア右上のボタンで右のパネルを開いて使います。パネルの中の設定は見出しを押すと開き、開いたものは次も開いたままです。パネルの左端をドラッグで幅を変更 (ダブルクリックで元の幅)'],
       [kbd('Ctrl+Z'), ' 元に戻す、', kbd('Ctrl+Shift+Z'), ' / ', kbd('Ctrl+Y'), ' やり直す、', kbd('Ctrl+S'), ' 保存'],
+    ),
+  );
+
+const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+
+/** 同梱・読み込みしているソフトウェアとライセンス (配布物のソースの入手先も示す) */
+const licenses = () =>
+  topic(
+    '使っているソフトウェア',
+    false,
+    list(
+      [link('https://github.com/TeXlyre/texlyre-busytex', 'TeXlyre-BusyTeX'), ' (ブラウザ内 LuaLaTeX, TeX Live 2026): AGPL-3.0。変更せずに配布しています。ソース: ', link('https://github.com/TeXlyre/texlyre-busytex-build', 'texlyre-busytex-build'), '、', link('vendor/busytex/LICENSE-busytex.txt', 'ライセンス'), '、', link('vendor/busytex/README.md', '詳細')],
+      [link('https://github.com/drgrice1/tikzjax', 'TikZJax'), ' (軽量のブラウザ内 TeX): GPL-3.0-or-later'],
+      [link('https://github.com/arnog/mathlive', 'MathLive'), ' (数式の見たまま入力): MIT'],
+      [link('https://github.com/mozilla/pdf.js', 'PDF.js'), ' (PDF の表示): Apache-2.0'],
+      [link('https://ctan.org/pkg/luatexja', 'LuaTeX-ja'), ': BSD-3-Clause、', link('https://github.com/trueroad/HaranoAjiFonts', '原ノ味フォント'), ': SIL OFL 1.1、そのほかの TeX のパッケージはそれぞれのライセンス'],
     ),
   );
 
@@ -89,6 +106,7 @@ const CONTENT = {
       ),
     ),
     common(),
+    licenses(),
   ],
   solid: () => [
     topic(
@@ -114,6 +132,7 @@ const CONTENT = {
       ),
     ),
     common(),
+    licenses(),
   ],
   graph: () => [
     topic(
@@ -138,6 +157,7 @@ const CONTENT = {
     ),
     labelTopic(),
     common(),
+    licenses(),
   ],
   math: () => [
     topic(
@@ -157,6 +177,7 @@ const CONTENT = {
       ),
     ),
     common(),
+    licenses(),
   ],
 };
 
