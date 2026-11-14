@@ -260,8 +260,8 @@ export class GraphInspector {
       ),
       section(
         '大きさ・凡例',
-        row('幅 × 高さ', h('span', { class: 'xy' }, numberField(b, { ...A('width'), step: 0.5, min: 3 }), '×', numberField(b, { ...A('height'), step: 0.5, min: 3 }), 'cm')),
-        row('', checkField(b, { ...A('equal'), label: '縦横の目盛りを等しく (axis equal image)' })),
+        row('幅 × 高さ', h('span', { class: 'xy' }, numberField(b, { ...A('width'), step: 0.5, min: 3 }), '×', numberField(b, { ...A('height'), step: 0.5, min: 3 }), 'cm'), { hint: '軸の枠の大きさです。目盛りの数字や軸の名前はこの外側に付きます' }),
+        row('', checkField(b, { ...A('equal'), label: '縦横の目盛りを等しくする' })),
         row('凡例の位置', selectField(b, {
           ...A('legend'),
           options: [

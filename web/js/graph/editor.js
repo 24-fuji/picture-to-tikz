@@ -1,12 +1,34 @@
 // グラフモードのキャンバス: pgfplots の見た目を SVG で再現し、点のドラッグ・追加ができる
+//
+// 出力 (pgfplots.js) と同じ寸法で組む: 軸の枠は width × height (scale only axis)、文字は 10pt、
+// 目盛りは長さ 0.15cm、目盛りの数字・軸の名前・凡例の置き方も pgfplots の決まりと同じ.
+// それを画面に収まる倍率で拡大して描く.
 
 import { s, clamp } from '../util.js';
 import { cssColor, lineWidthPt, DASHES, labelToTeX } from '../tex.js';
-import { renderLabel, PT_PER_UNIT } from '../figure/render.js';
-import { sampleSeries, ticks, tickStep } from './model.js';
+import { renderLabel, arrowTip } from '../figure/render.js';
+import { smoothControls } from '../figure/model.js';
+import { INNER_SEP } from '../labels.js';
+import { sampleSeries, ticks, tickStep, axisBox, axisCrossing, tickLabel } from './model.js';
 import { legendText } from './pgfplots.js';
 
-const MARGIN = { left: 56, right: 40, top: 40, bottom: 48 };
+/** 文字の大きさ (pt) */
+const FONT_PT = 10;
+/** 目盛りの長さ (pgfplots の major tick length = 0.15cm) */
+const TICK = 0.15 * 28.4528;
+/** 軸の線の太さ (pt) */
+const AXIS_LW = 0.4;
+/** タイトルと枠の間 (every axis title shift) */
+const TITLE_SHIFT = 6;
+/** 凡例: 枠の内側の余白、各欄の inner sep、文字の深さ (em) */
+const LEGEND_XSEP = 3;
+const LEGEND_YSEP = 2;
+const LEGEND_INNER = 2;
+const LEGEND_DEPTH = 0.15;
+/** 凡例: 枠の線から線の見本の始まり・文字の始まりまで (pt, TeX で測った値)、見本の長さ (0.6cm) */
+const LEGEND_IMG_X = 3.46;
+const LEGEND_TEXT_X = 22.92;
+const LEGEND_IMG_LEN = 0.6 * 28.4528;
 
 export class GraphEditor {
   constructor(container, store, { onSelect, onStatus } = {}) {
@@ -44,28 +66,44 @@ export class GraphEditor {
 
   /* ---------------- 座標変換 ---------------- */
 
+  /**
+   * 画面の配置. グラフは TeX と同じ寸法 (pt) で組み、全体を画面に収まる倍率 (ptPx) で描く.
+   * left, top, pw, ph は軸の枠 (px)
+   */
   layout() {
     const rect = this.container.getBoundingClientRect();
     const W = Math.max(200, rect.width);
     const H = Math.max(200, rect.height);
+    const box = axisBox(this.doc.axis);
+    // 文字や凡例も含めた全体の範囲 (pt、軸の枠の左下が原点、y は下向き)
+    const ext = this.extent(box);
+    const pad = 36;
+    const ptPx = clamp(Math.min((W - 2 * pad) / (ext.maxX - ext.minX), (H - 2 * pad) / (ext.maxY - ext.minY)), 0.3, 4);
+    const ox = W / 2 - ((ext.minX + ext.maxX) / 2) * ptPx;
+    const oy = H / 2 - ((ext.minY + ext.maxY) / 2) * ptPx;
     const ax = this.doc.axis;
-    const availW = W - MARGIN.left - MARGIN.right - (ax.legend === 'outer north east' ? 120 : 0);
-    const availH = H - MARGIN.top - MARGIN.bottom;
-    const xr = ax.xmax - ax.xmin || 1;
-    const yr = ax.ymax - ax.ymin || 1;
-    // 描画領域の縦横比: pgfplots の width/height (または axis equal image)
-    const aspect = ax.equal ? yr / xr : (ax.height - 1.2) / (ax.width - 1.4 || 1);
-    let pw = availW;
-    let ph = pw * aspect;
-    if (ph > availH) {
-      ph = availH;
-      pw = ph / aspect;
+    return { W, H, ox, oy, left: ox, top: oy - box.h * ptPx, pw: box.w * ptPx, ph: box.h * ptPx, box, xr: ax.xmax - ax.xmin || 1, yr: ax.ymax - ax.ymin || 1, ptPx };
+  }
+
+  /** 軸・目盛り・文字・凡例が占める範囲 (pt). 倍率 1 で一度組んで測る */
+  extent(box) {
+    const saved = this.L;
+    this.L = { ox: 0, oy: 0, left: 0, top: -box.h, pw: box.w, ph: box.h, box, xr: this.doc.axis.xmax - this.doc.axis.xmin || 1, yr: this.doc.axis.ymax - this.doc.axis.ymin || 1, ptPx: 1 };
+    const ext = { minX: 0, maxX: box.w, minY: -box.h, maxY: 0 };
+    for (const item of [...this.axisItems(), ...this.legendItems()]) {
+      if (!item.bounds) continue;
+      ext.minX = Math.min(ext.minX, item.bounds.minX);
+      ext.maxX = Math.max(ext.maxX, item.bounds.maxX);
+      ext.minY = Math.min(ext.minY, item.bounds.minY);
+      ext.maxY = Math.max(ext.maxY, item.bounds.maxY);
     }
-    const left = MARGIN.left + (availW - pw) / 2;
-    const top = MARGIN.top + (availH - ph) / 2;
-    // 文字の大きさ: 実寸 (width cm) に対する画面の拡大率に合わせる
-    const pxPerCm = pw / Math.max(1, ax.width - 1.4);
-    return { W, H, left, top, pw, ph, xr, yr, ptPx: clamp(pxPerCm / PT_PER_UNIT, 1.2, 2.4) };
+    this.L = saved;
+    return ext;
+  }
+
+  /** pt (軸の枠の左下が原点、y 上向き) → 画面 */
+  P(x, y) {
+    return { x: this.L.ox + x * this.L.ptPx, y: this.L.oy - y * this.L.ptPx };
   }
 
   sx(x) {
@@ -104,36 +142,175 @@ export class GraphEditor {
     });
   }
 
-  strokeAttrs(series, ptPx) {
+  /** 線の属性 (太さ・線種は pt で決め、倍率をかける) */
+  strokeAttrs(series, ptPx, extra = {}) {
     const lw = lineWidthPt(series.width);
     const dash = DASHES.find((d) => d.value === series.dash);
     return {
       stroke: cssColor(series.color),
-      'stroke-width': Math.max(1, lw * ptPx),
-      'stroke-dasharray': dash?.pattern ? dash.pattern(lw).map((v) => Math.max(1, v * ptPx)).join(' ') : null,
+      'stroke-width': lw * ptPx,
+      'stroke-dasharray': dash?.pattern ? dash.pattern(lw).map((v) => v * ptPx).join(' ') : null,
       fill: 'none',
-      'stroke-linejoin': 'round',
+      ...extra,
     };
+  }
+
+  /** 文字 (TikZ のノード). at は pt */
+  label(tex, at, pos, { color = '#000', rotate = 0, outerSep = 0.2, depth = null } = {}) {
+    const L = this.L;
+    return renderLabel(tex, this.P(at.x, at.y), pos, FONT_PT * L.ptPx, color, { ptPx: L.ptPx, rotate, outerSep, depth });
+  }
+
+  /**
+   * 軸・目盛り・目盛りの数字・軸の名前・タイトル・原点 O (pgfplots と同じ置き方).
+   * 戻り値は { node, bounds } の配列
+   */
+  axisItems() {
+    const L = this.L;
+    const ax = this.doc.axis;
+    const k = L.ptPx;
+    const { w, h } = L.box;
+    const X = (v) => ((v - ax.xmin) / L.xr) * w;
+    const Y = (v) => ((v - ax.ymin) / L.yr) * h;
+    const items = [];
+    const lines = [];
+    const middle = ax.lines === 'middle';
+    const boxed = !ax.lines || ax.lines === 'box';
+    // 軸の線の位置 (pt)
+    const cross = axisCrossing(ax);
+    const xAxisY = middle ? Y(cross.y) : 0;
+    const yAxisX = middle ? X(cross.x) : 0;
+    // 目盛り: 枠は内側 (inside)、枠でない軸は線をまたぐ (center)
+    const shift = boxed ? 0 : TICK / 2;
+    const xt = ticks(ax.xmin, ax.xmax, tickStep(ax, 'x'));
+    const yt = ticks(ax.ymin, ax.ymax, tickStep(ax, 'y'));
+    // 交点の目盛り・数字は描かない (hide obscured ticks)
+    const xs = middle ? xt.filter((v) => Math.abs(v - cross.x) > 1e-9 * L.xr) : xt;
+    const ys = middle ? yt.filter((v) => Math.abs(v - cross.y) > 1e-9 * L.yr) : yt;
+    const seg = (x1, y1, x2, y2) => {
+      const a = this.P(x1, y1);
+      const b = this.P(x2, y2);
+      lines.push(`M${a.x},${a.y} L${b.x},${b.y}`);
+    };
+    for (const v of xs) {
+      if (boxed) {
+        seg(X(v), 0, X(v), TICK);
+        seg(X(v), h, X(v), h - TICK);
+      } else seg(X(v), xAxisY - TICK / 2, X(v), xAxisY + TICK / 2);
+    }
+    for (const v of ys) {
+      if (boxed) {
+        seg(0, Y(v), TICK, Y(v));
+        seg(w, Y(v), w - TICK, Y(v));
+      } else seg(yAxisX - TICK / 2, Y(v), yAxisX + TICK / 2, Y(v));
+    }
+    // 軸の線
+    const axisStroke = { stroke: '#000', 'stroke-width': AXIS_LW * k, fill: 'none' };
+    if (boxed) {
+      const a = this.P(0, h);
+      items.push({ node: s('rect', { x: a.x, y: a.y, width: w * k, height: h * k, ...axisStroke }) });
+    } else {
+      const arrowLine = (x1, y1, x2, y2) => {
+        const a = this.P(x1, y1);
+        const b = this.P(x2, y2);
+        const tip = arrowTip('stealth', b, a, AXIS_LW, '#000', k);
+        items.push({ node: s('path', { d: `M${a.x},${a.y} L${tip.end.x},${tip.end.y}`, ...axisStroke }) }, { node: tip.node });
+      };
+      arrowLine(0, xAxisY, w, xAxisY);
+      arrowLine(yAxisX, 0, yAxisX, h);
+    }
+    // 目盛りの線は細い灰色 (pgfplots の every tick = very thin, gray)
+    items.push({ node: s('path', { d: lines.join(' '), stroke: cssColor('gray'), 'stroke-width': 0.2 * k, fill: 'none' }) });
+    // 目盛りの数字 (x は下、y は左. 枠でない軸は目盛りの半分だけ離す)
+    const xl = xs.map((v) => this.label(tickLabel(v), { x: X(v), y: xAxisY - shift }, 'below'));
+    const yl = ys.map((v) => this.label(tickLabel(v), { x: yAxisX - shift, y: Y(v) }, 'left'));
+    items.push(...xl, ...yl);
+    // 軸の名前
+    const xlabel = labelToTeX(ax.xlabel, 'auto');
+    const ylabel = labelToTeX(ax.ylabel, 'auto');
+    if (middle) {
+      // 矢印の先: x は右、y は上
+      if (xlabel) items.push(this.label(xlabel, { x: w, y: xAxisY }, 'right'));
+      if (ylabel) items.push(this.label(ylabel, { x: yAxisX, y: h }, 'above'));
+    } else {
+      // 目盛りの数字の外側 (pgfplots の ticklabel cs): 数字のノードの外周までの距離
+      const sep = 2 * INNER_SEP * FONT_PT + 0.2;
+      const xd = shift + sep + Math.max(0, ...xl.map((l) => (l.height + l.depth) / k));
+      const yd = shift + sep + Math.max(0, ...yl.map((l) => l.width / k));
+      if (xlabel) items.push(this.label(xlabel, { x: w / 2, y: -xd }, 'below'));
+      if (ylabel) items.push(this.label(ylabel, { x: -yd, y: h / 2 }, 'above', { rotate: 90 }));
+    }
+    const title = labelToTeX(ax.title, 'auto');
+    if (title) items.push(this.label(title, { x: w / 2, y: h + TITLE_SHIFT }, 'above'));
+    if (ax.origin && middle && ax.xmin < 0 && ax.xmax > 0 && ax.ymin < 0 && ax.ymax > 0) {
+      items.push(this.label('$O$', { x: X(0), y: Y(0) }, 'below left'));
+    }
+    return items;
+  }
+
+  /**
+   * 凡例 (pgfplots の legend と同じ寸法: 枠の内側の余白 3pt・2pt, 各欄の inner sep 2pt, 文字の深さ 0.15em,
+   * 線の見本は長さ 0.6cm).
+   */
+  legendItems() {
+    const L = this.L;
+    const ax = this.doc.axis;
+    const k = L.ptPx;
+    const entries = this.doc.series.filter((x) => x.visible && legendText(x));
+    if (!entries.length || ax.legend === 'none') return [];
+    const { w, h } = L.box;
+    // 文字の寸法 (pt)
+    const texts = entries.map((x) => {
+      const m = this.label(legendText(x), { x: 0, y: 0 }, 'right', { depth: LEGEND_DEPTH });
+      return { w: m.width / k, h: m.height / k };
+    });
+    const rowHalf = texts.map((t) => (t.h + LEGEND_DEPTH * FONT_PT + 2 * LEGEND_INNER) / 2);
+    const fw = LEGEND_TEXT_X + Math.max(...texts.map((t) => t.w)) + LEGEND_INNER + LEGEND_XSEP;
+    const fh = 2 * LEGEND_YSEP + rowHalf.reduce((a, b) => a + 2 * b, 0);
+    // 置き場所: legend pos の at と anchor (外周の outer sep の分だけ内側が枠の線)
+    const pos = {
+      'north east': [0.97, 0.97, 1, 1],
+      'north west': [0.03, 0.97, 0, 1],
+      'south east': [0.97, 0.03, 1, 0],
+      'south west': [0.03, 0.03, 0, 0],
+      'outer north east': [1.03, 1, 0, 1],
+    }[ax.legend] || [0.97, 0.97, 1, 1];
+    const o = 0.2;
+    const ax0 = pos[0] * w + (pos[2] ? -o - fw : o);
+    const ay1 = pos[1] * h + (pos[3] ? -o : o + fh);
+    // ax0, ay1: 枠の左上 (pt)
+    const items = [];
+    const tl = this.P(ax0, ay1);
+    items.push({
+      node: s('rect', { x: tl.x, y: tl.y, width: fw * k, height: fh * k, fill: '#fff', stroke: '#000', 'stroke-width': AXIS_LW * k }),
+      bounds: { minX: tl.x - o * k, minY: tl.y - o * k, maxX: tl.x + (fw + o) * k, maxY: tl.y + (fh + o) * k },
+    });
+    let y = ay1 - LEGEND_YSEP;
+    entries.forEach((series, i) => {
+      y -= rowHalf[i];
+      const x1 = ax0 + LEGEND_IMG_X;
+      const a = this.P(x1, y);
+      const b = this.P(x1 + LEGEND_IMG_LEN, y);
+      const c = this.P(x1 + LEGEND_IMG_LEN / 2, y);
+      const onlyMarks = series.type === 'data' && series.mode === 'markers';
+      if (!onlyMarks) items.push({ node: s('path', { d: `M${a.x},${a.y} L${b.x},${b.y}`, ...this.strokeAttrs(series, k) }) });
+      if (series.type === 'data' && series.mode !== 'lines') items.push({ node: marker(series.mark, c, cssColor(series.color), k, lineWidthPt(series.width)) });
+      // 文字: 欄の左端 (anchor=west) を行の中心線に合わせる
+      items.push(this.label(legendText(series), { x: ax0 + LEGEND_TEXT_X - LEGEND_INNER - o, y }, 'right', { depth: LEGEND_DEPTH, outerSep: o + LEGEND_INNER - INNER_SEP * FONT_PT }));
+      y -= rowHalf[i];
+    });
+    return items;
   }
 
   renderNow() {
     const L = (this.L = this.layout());
-    const ax = this.doc.axis;
     const svg = this.svg;
     svg.setAttribute('width', L.W);
     svg.setAttribute('height', L.H);
     svg.replaceChildren();
-    const fontPx = 10 * L.ptPx;
-    const tickFont = 9 * L.ptPx;
-
     svg.append(s('rect', { x: 0, y: 0, width: L.W, height: L.H, class: 'paper' }));
     const clipId = 'graph-clip';
     svg.append(s('defs', null, s('clipPath', { id: clipId }, s('rect', { x: L.left, y: L.top, width: L.pw, height: L.ph }))));
-
-    const xs = tickStep(ax, 'x');
-    const ys = tickStep(ax, 'y');
-    const xt = ticks(ax.xmin, ax.xmax, xs);
-    const yt = ticks(ax.ymin, ax.ymax, ys);
 
     // 系列 (描画領域で切り抜く)
     const plots = s('g', { 'clip-path': `url(#${clipId})` });
@@ -141,79 +318,29 @@ export class GraphEditor {
     this.hitTargets = [];
     for (const series of this.doc.series) {
       if (!series.visible) continue;
-      this.renderSeries(series, plots, overlays, L, fontPx);
+      this.renderSeries(series, plots, overlays, L);
     }
-
-    // 軸
     const axes = s('g', { class: 'plot-axes' });
-    const x0 = clamp(this.sx(0), L.left, L.left + L.pw);
-    const y0 = clamp(this.sy(0), L.top, L.top + L.ph);
-    let xAxisY = L.top + L.ph;
-    let yAxisX = L.left;
-    const arrow = (x, y, dir) => {
-      const k = 6;
-      const d = dir === 'right' ? `M${x - k},${y - k * 0.6} L${x},${y} L${x - k},${y + k * 0.6}` : `M${x - k * 0.6},${y + k} L${x},${y} L${x + k * 0.6},${y + k}`;
-      return s('path', { d, class: 'axis-arrow' });
-    };
-    if (ax.lines === 'middle') {
-      xAxisY = y0;
-      yAxisX = x0;
-      axes.append(s('path', { d: `M${L.left},${y0} H${L.left + L.pw + 8} M${x0},${L.top + L.ph} V${L.top - 8}`, class: 'axis-line' }));
-      axes.append(arrow(L.left + L.pw + 8, y0, 'right'), arrow(x0, L.top - 8, 'up'));
-    } else if (ax.lines === 'left') {
-      axes.append(s('path', { d: `M${L.left},${L.top + L.ph} H${L.left + L.pw + 8} M${L.left},${L.top + L.ph} V${L.top - 8}`, class: 'axis-line' }));
-      axes.append(arrow(L.left + L.pw + 8, L.top + L.ph, 'right'), arrow(L.left, L.top - 8, 'up'));
-    } else {
-      axes.append(s('rect', { x: L.left, y: L.top, width: L.pw, height: L.ph, class: 'axis-line', fill: 'none' }));
-    }
-    // 目盛りと数字
-    const tickPath = [];
-    xt.forEach((x) => {
-      if (ax.lines === 'middle' && Math.abs(x) < 1e-12) return;
-      const px = this.sx(x);
-      tickPath.push(`M${px},${xAxisY - 3} V${xAxisY + 3}`);
-      axes.append(s('text', { x: px, y: xAxisY + 5 + tickFont, 'font-size': tickFont, class: 'tick-label', 'text-anchor': 'middle' }, fmtTick(x)));
-    });
-    yt.forEach((y) => {
-      if (ax.lines === 'middle' && Math.abs(y) < 1e-12) return;
-      const py = this.sy(y);
-      tickPath.push(`M${yAxisX - 3},${py} H${yAxisX + 3}`);
-      axes.append(s('text', { x: yAxisX - 6, y: py + tickFont * 0.35, 'font-size': tickFont, class: 'tick-label', 'text-anchor': 'end' }, fmtTick(y)));
-    });
-    axes.append(s('path', { d: tickPath.join(' '), class: 'axis-line' }));
-
-    // 軸ラベル・タイトル
-    const xl = labelToTeX(ax.xlabel, 'auto');
-    const yl = labelToTeX(ax.ylabel, 'auto');
-    if (ax.lines === 'middle') {
-      if (xl) axes.append(renderLabel(xl, { x: L.left + L.pw + 10, y: y0 }, 'right', fontPx, '#000').node);
-      if (yl) axes.append(renderLabel(yl, { x: x0, y: L.top - 10 }, 'above', fontPx, '#000').node);
-      if (ax.origin && ax.xmin < 0 && ax.xmax > 0 && ax.ymin < 0 && ax.ymax > 0) {
-        axes.append(renderLabel('$O$', { x: this.sx(0), y: this.sy(0) }, 'below left', fontPx, '#000').node);
-      }
-    } else {
-      if (xl) axes.append(renderLabel(xl, { x: L.left + L.pw / 2, y: L.top + L.ph + tickFont + 10 }, 'below', fontPx, '#000').node);
-      if (yl) axes.append(renderLabel(yl, { x: L.left - 38, y: L.top + L.ph / 2 }, 'center', fontPx, '#000', { rotate: 90 }).node);
-    }
-    const title = labelToTeX(ax.title, 'auto');
-    if (title) axes.append(renderLabel(title, { x: L.left + L.pw / 2, y: L.top - (ax.lines === 'middle' && yl ? 28 : 8) }, 'above', fontPx, '#000').node);
-
-    svg.append(plots, axes, overlays);
-    this.renderLegend(L, fontPx);
+    axes.append(...this.axisItems().map((x) => x.node));
+    const legend = s('g', { class: 'legend' });
+    legend.append(...this.legendItems().map((x) => x.node));
+    svg.append(plots, axes, overlays, legend);
   }
 
-  renderSeries(series, plots, overlays, L, fontPx) {
+  renderSeries(series, plots, overlays, L) {
     const selected = series.id === this.selectedId;
     const ax = this.doc.axis;
+    const k = L.ptPx;
     const group = s('g', { class: `series${selected ? ' selected' : ''}`, 'data-id': series.id });
     const path = (runs) => runs.map((run) => `M${run.map((p) => `${this.sx(p.x)},${this.sy(p.y)}`).join(' L')}`).join(' ');
+    const lw = lineWidthPt(series.width);
     switch (series.type) {
       case 'function':
       case 'parametric': {
         const { runs } = sampleSeries(series, ax);
         const d = path(runs);
         if (selected) group.append(s('path', { d, class: 'sel-halo' }));
-        group.append(s('path', { d, ...this.strokeAttrs(series, L.ptPx) }));
+        group.append(s('path', { d, ...this.strokeAttrs(series, k) }));
         this.hitTargets.push({ id: series.id, kind: 'curve', runs });
         break;
       }
@@ -231,18 +358,19 @@ export class GraphEditor {
       case 'data': {
         const pts = series.points;
         if (series.mode !== 'markers' && pts.length > 1) {
-          const d = series.smooth ? smooth(pts.map((p) => ({ x: this.sx(p.x), y: this.sy(p.y) }))) : path([pts]);
+          const scr = pts.map((p) => ({ x: this.sx(p.x), y: this.sy(p.y) }));
+          const d = series.smooth ? smoothPath(scr) : path([pts]);
           if (selected) group.append(s('path', { d, class: 'sel-halo' }));
-          group.append(s('path', { d, ...this.strokeAttrs(series, L.ptPx) }));
+          group.append(s('path', { d, ...this.strokeAttrs(series, k) }));
         }
         const markLayer = s('g');
         pts.forEach((p, i) => {
           const c = { x: this.sx(p.x), y: this.sy(p.y) };
-          if (series.mode !== 'lines') markLayer.append(marker(series.mark, c, cssColor(series.color), 2 * L.ptPx));
+          if (series.mode !== 'lines') markLayer.append(marker(series.mark, c, cssColor(series.color), k, lw));
           if (selected) markLayer.append(s('circle', { cx: c.x, cy: c.y, r: 7, class: 'drag-ring' }));
           this.hitTargets.push({ id: series.id, kind: 'data', index: i, x: p.x, y: p.y });
         });
-        // マーカーは切り抜かない (端の点が半分欠けないように)
+        // マーカーは切り抜かない (pgfplots の clip marker paths=false と同じ)
         overlays.append(markLayer);
         this.hitTargets.push({ id: series.id, kind: 'curve', runs: [pts] });
         break;
@@ -251,26 +379,28 @@ export class GraphEditor {
         const c = { x: this.sx(series.x), y: this.sy(series.y) };
         if (series.drop) {
           const [bx, by] = this.axisBase();
-          group.append(s('path', { d: `M${this.sx(series.x)},${this.sy(by)} L${c.x},${c.y} L${this.sx(bx)},${c.y}`, stroke: cssColor('gray'), 'stroke-dasharray': '5 5', fill: 'none', 'stroke-width': 1 }));
+          // \draw[gray, dashed] (細い線、3pt 間隔の破線)
+          group.append(s('path', { d: `M${this.sx(series.x)},${this.sy(by)} L${c.x},${c.y} L${this.sx(bx)},${c.y}`, stroke: cssColor('gray'), 'stroke-dasharray': `${3 * k} ${3 * k}`, fill: 'none', 'stroke-width': 0.4 * k }));
         }
         const color = cssColor(series.color);
-        const r = 2 * L.ptPx;
-        overlays.append(s('circle', { cx: c.x, cy: c.y, r, fill: series.hollow ? '#fff' : color, stroke: color, 'stroke-width': series.hollow ? 1 : 0 }));
+        const r = 2 * k;
+        overlays.append(s('circle', { cx: c.x, cy: c.y, r, fill: series.hollow ? '#fff' : color, stroke: series.hollow ? color : 'none', 'stroke-width': series.hollow ? 0.4 * k : null }));
         const label = labelToTeX(series.label, 'auto');
-        if (label) overlays.append(renderLabel(label, c, series.labelPos, fontPx, color).node);
+        if (label) overlays.append(this.label(label, { x: (c.x - L.ox) / k, y: (L.oy - c.y) / k }, series.labelPos, { color }).node);
         if (selected) overlays.append(s('circle', { cx: c.x, cy: c.y, r: 8, class: 'drag-ring' }));
         this.hitTargets.push({ id: series.id, kind: 'point', x: series.x, y: series.y });
         break;
       }
       case 'line': {
         const v = series.value;
-        const d = series.orient === 'v' ? `M${this.sx(v)},${L.top} V${L.top + L.ph}` : `M${L.left},${this.sy(v)} H${L.left + L.pw}`;
+        const d = series.orient === 'v' ? `M${this.sx(v)},${L.top + L.ph} V${L.top}` : `M${L.left},${this.sy(v)} H${L.left + L.pw}`;
         if (selected) group.append(s('path', { d, class: 'sel-halo' }));
-        group.append(s('path', { d, ...this.strokeAttrs(series, L.ptPx) }));
+        group.append(s('path', { d, ...this.strokeAttrs(series, k) }));
         const label = labelToTeX(series.label, 'auto');
         if (label) {
+          // パスの最後に置くノード (線の太さを引き継ぐ)
           const at = series.orient === 'v' ? { x: this.sx(v), y: L.top } : { x: L.left + L.pw, y: this.sy(v) };
-          overlays.append(renderLabel(label, at, series.orient === 'v' ? 'below right' : 'above left', fontPx, cssColor(series.color)).node);
+          overlays.append(this.label(label, { x: (at.x - L.ox) / k, y: (L.oy - at.y) / k }, series.orient === 'v' ? 'below right' : 'above left', { color: cssColor(series.color), outerSep: lw / 2 }).node);
         }
         this.hitTargets.push({ id: series.id, kind: 'line', orient: series.orient, value: v });
         break;
@@ -284,44 +414,6 @@ export class GraphEditor {
     const ax = this.doc.axis;
     if (ax.lines === 'middle') return [clamp(0, ax.xmin, ax.xmax), clamp(0, ax.ymin, ax.ymax)];
     return [ax.xmin, ax.ymin];
-  }
-
-  renderLegend(L, fontPx) {
-    const ax = this.doc.axis;
-    const items = this.doc.series.filter((x) => x.visible && legendText(x));
-    if (!items.length || ax.legend === 'none') return;
-    const rows = items.map((x) => ({ series: x, label: renderLabel(legendText(x), { x: 0, y: 0 }, 'right', fontPx * 0.9, '#000') }));
-    const rowH = fontPx * 1.5;
-    const w = Math.max(...rows.map((r) => r.label.box.w)) + 38;
-    const h = rows.length * rowH + 8;
-    const pad = 8;
-    let x = L.left + L.pw - w - pad;
-    let y = L.top + pad;
-    if (ax.legend === 'north west') x = L.left + pad;
-    if (ax.legend === 'south east') y = L.top + L.ph - h - pad;
-    if (ax.legend === 'south west') {
-      x = L.left + pad;
-      y = L.top + L.ph - h - pad;
-    }
-    if (ax.legend === 'outer north east') {
-      x = L.left + L.pw + 24;
-      y = L.top;
-    }
-    const g = s('g', { class: 'legend' });
-    g.append(s('rect', { x, y, width: w, height: h, fill: '#fff', stroke: '#000', 'stroke-width': 0.8 }));
-    rows.forEach((r, i) => {
-      const cy = y + 4 + rowH * (i + 0.5);
-      const series = r.series;
-      if (series.type === 'data' && series.mode === 'markers') {
-        g.append(marker(series.mark, { x: x + 16, y: cy }, cssColor(series.color), 2 * L.ptPx));
-      } else {
-        g.append(s('path', { d: `M${x + 6},${cy} H${x + 26}`, ...this.strokeAttrs(series, L.ptPx) }));
-        if (series.type === 'data' && series.mode === 'both') g.append(marker(series.mark, { x: x + 16, y: cy }, cssColor(series.color), 2 * L.ptPx));
-      }
-      const lbl = renderLabel(legendText(series), { x: x + 28, y: cy }, 'right', fontPx * 0.9, '#000');
-      g.append(lbl.node);
-    });
-    this.svg.append(g);
   }
 
   /* ---------------- 操作 ---------------- */
@@ -452,11 +544,6 @@ export class GraphEditor {
   }
 }
 
-function fmtTick(v) {
-  const r = +v.toFixed(6);
-  return r < 0 ? `−${Math.abs(r)}` : String(r);
-}
-
 function segDist(p, a, b) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -465,34 +552,36 @@ function segDist(p, a, b) {
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
 
-function smooth(pts) {
+/** TikZ の plot[smooth] と同じ曲線 (画面座標の点列) */
+function smoothPath(pts) {
   if (pts.length < 3) return `M${pts.map((p) => `${p.x},${p.y}`).join(' L')}`;
-  const k = 0.2775 * 0.5;
-  let d = `M${pts[0].x},${pts[0].y}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    d += ` C${p1.x + (p2.x - p0.x) * k},${p1.y + (p2.y - p0.y) * k} ${p2.x - (p3.x - p1.x) * k},${p2.y - (p3.y - p1.y) * k} ${p2.x},${p2.y}`;
-  }
-  return d;
+  const d = smoothControls(pts, false).map(({ c1, c2, p3 }) => ` C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y}`);
+  return `M${pts[0].x},${pts[0].y}${d.join('')}`;
 }
 
-/** pgfplots のマーカー (mark=*, o, square* ...) */
-function marker(mark, c, color, r) {
+/**
+ * pgfplots のマーカー (mark=*, o, square* ...). 大きさは mark size = 2pt、線は系列の太さ.
+ * k は 1pt あたりの px, lw は線の太さ (pt)
+ */
+function marker(mark, c, color, k, lw) {
+  const r = 2 * k;
+  const stroke = { stroke: color, 'stroke-width': lw * k };
   switch (mark) {
     case 'o':
-      return s('circle', { cx: c.x, cy: c.y, r, fill: '#fff', stroke: color, 'stroke-width': 1 });
+      return s('circle', { cx: c.x, cy: c.y, r, fill: 'none', ...stroke });
     case 'square*':
-      return s('rect', { x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r, fill: color });
-    case 'triangle*':
-      return s('path', { d: `M${c.x},${c.y - r * 1.3} L${c.x + r * 1.15},${c.y + r * 0.7} L${c.x - r * 1.15},${c.y + r * 0.7} Z`, fill: color });
-    case 'x':
-      return s('path', { d: `M${c.x - r},${c.y - r} L${c.x + r},${c.y + r} M${c.x + r},${c.y - r} L${c.x - r},${c.y + r}`, stroke: color, 'stroke-width': 1.2 });
+      return s('rect', { x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r, fill: color, ...stroke });
+    case 'triangle*': {
+      const pt = (deg) => `${c.x + r * Math.cos((deg * Math.PI) / 180)},${c.y - r * Math.sin((deg * Math.PI) / 180)}`;
+      return s('path', { d: `M${pt(90)} L${pt(-30)} L${pt(-150)} Z`, fill: color, ...stroke });
+    }
+    case 'x': {
+      const q = r * Math.SQRT1_2;
+      return s('path', { d: `M${c.x - q},${c.y - q} L${c.x + q},${c.y + q} M${c.x - q},${c.y + q} L${c.x + q},${c.y - q}`, fill: 'none', ...stroke });
+    }
     case '+':
-      return s('path', { d: `M${c.x - r},${c.y} H${c.x + r} M${c.x},${c.y - r} V${c.y + r}`, stroke: color, 'stroke-width': 1.2 });
+      return s('path', { d: `M${c.x - r},${c.y} H${c.x + r} M${c.x},${c.y - r} V${c.y + r}`, fill: 'none', ...stroke });
     default:
-      return s('circle', { cx: c.x, cy: c.y, r, fill: color, stroke: color });
+      return s('circle', { cx: c.x, cy: c.y, r, fill: color, ...stroke });
   }
 }

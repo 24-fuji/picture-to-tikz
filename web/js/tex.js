@@ -140,10 +140,13 @@ export const ARROW_HEADS = [
   { value: 'Latex', label: 'Latex' },
 ];
 
-/** 矢印の TikZ オプション. arrows.meta が必要かも返す */
+/**
+ * 矢印の TikZ オプション. arrows.meta が必要かも返す.
+ * 標準の矢印 (->) も arrows.meta を読み込んで使う (読み込むかどうかで -> の形が変わるため、いつも同じ形にする)
+ */
 export function arrowOption(arrow, head) {
   if (!arrow || arrow === 'none') return null;
-  if (head === 'to' || !head) return { option: arrow, library: null };
+  if (head === 'to' || !head) return { option: arrow, library: 'arrows.meta' };
   const tip = `{${head}}`;
   const option = { '->': `-${tip}`, '<-': `${tip}-`, '<->': `${tip}-${tip}` }[arrow];
   return { option, library: 'arrows.meta' };

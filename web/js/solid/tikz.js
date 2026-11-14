@@ -75,8 +75,11 @@ function pieceEnds(line, run, ctx) {
   return { from, to };
 }
 
-/** 線分の集まりを、つながるものどうし 1 本のパスにまとめる (閉じれば -- cycle) */
-function chains(pieces) {
+/**
+ * 線分の集まりを、つながるものどうし 1 本の折れ線にまとめる. pieces は { from, to } (端の目印) の配列.
+ * 戻り値: [{ path: 目印の列, closed }]. 画面 (editor.js) も同じまとめ方で描く (破線の模様の続き方が同じになる)
+ */
+export function chainPieces(pieces) {
   const rest = [...pieces];
   const out = [];
   while (rest.length) {
@@ -93,9 +96,14 @@ function chains(pieces) {
       }
     }
     const closed = path.length > 3 && path[path.length - 1] === path[0];
-    out.push(closed ? `${path.slice(0, -1).join(' -- ')} -- cycle` : path.join(' -- '));
+    out.push({ path: closed ? path.slice(0, -1) : path, closed });
   }
   return out;
+}
+
+/** 線分の集まりを TikZ のパスにする (閉じれば -- cycle) */
+function chains(pieces) {
+  return chainPieces(pieces).map(({ path, closed }) => (closed ? `${path.join(' -- ')} -- cycle` : path.join(' -- ')));
 }
 
 /** 円 c + r(cos t e1 + sin t e2) の 1 成分 (TikZ の式) */
@@ -120,6 +128,14 @@ function circlePlot(curve, t0, t1, ctx) {
   return `plot[domain=${fmt(t0, 1)}:${fmt(t1, 1)}, samples=${samples}, variable=\\t] (${xyz})`;
 }
 
+/** 線分の一部 r (t0〜t1) に付ける矢印: 始点 (t=0) を含めば <、終点 (t=1) を含めば > を残す */
+export function runArrow(arrow, r) {
+  const atEnd = r.t1 > 1 - 1e-9;
+  const atStart = r.t0 < 1e-9;
+  const keep = (atStart && arrow.includes('<') ? '<' : '') + '-' + (atEnd && arrow.includes('>') ? '>' : '');
+  return keep === '-' ? 'none' : keep;
+}
+
 function elementToTikz(el, item, g, ctx, hiddenMode) {
   const lines = [];
   const style = el.style;
@@ -133,15 +149,25 @@ function elementToTikz(el, item, g, ctx, hiddenMode) {
   }
   if (style.stroke) {
     // 線分・辺: 見える部分と見えない部分に分けてまとめる
-    const arrow = el.type === 'segment' && style.arrow !== 'none' ? arrowOption(style.arrow, style.arrowHead) : null;
-    if (arrow?.library) ctx.libraries.add(arrow.library);
+    const withArrow = el.type === 'segment' && style.arrow && style.arrow !== 'none';
     for (const hidden of [false, true]) {
       if (hidden && hiddenMode === 'none') continue;
-      const pieces = item.lines.flatMap((line) => line.runs.filter((r) => r.hidden === hidden).map((r) => pieceEnds(line, r, ctx)));
-      if (!pieces.length) continue;
       const o = strokeOptions(style, ctx, { hidden });
-      if (arrow) o.push(arrow.option);
-      for (const path of arrow ? pieces.map((p) => `${p.from} -- ${p.to}`) : chains(pieces)) lines.push(`\\draw${opts(o)} ${path};`);
+      if (withArrow) {
+        // 矢印は線分の端を含む部分にだけ付ける (見える部分と見えない部分に分かれていても)
+        for (const line of item.lines) {
+          for (const r of line.runs.filter((x) => x.hidden === hidden)) {
+            const p = pieceEnds(line, r, ctx);
+            const kind = runArrow(style.arrow, r);
+            const a = kind === 'none' ? null : arrowOption(kind, style.arrowHead);
+            if (a?.library) ctx.libraries.add(a.library);
+            lines.push(`\\draw${opts(a ? [...o, a.option] : o)} ${p.from} -- ${p.to};`);
+          }
+        }
+        continue;
+      }
+      const pieces = item.lines.flatMap((line) => line.runs.filter((r) => r.hidden === hidden).map((r) => pieceEnds(line, r, ctx)));
+      for (const path of chains(pieces)) lines.push(`\\draw${opts(o)} ${path};`);
     }
     // 円 (底面・球の輪郭など)
     for (const curve of item.curves) {
