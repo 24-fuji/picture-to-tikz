@@ -4,7 +4,7 @@
 // 見えない辺は buildScene の判定どおり破線 (または省略) にする.
 
 import { fmt } from '../util.js';
-import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine } from '../tex.js';
+import { ColorRegistry, arrowOption, labelToTeX, needsUnicodeEngine, needsAmssymb } from '../tex.js';
 import { resolveSolid, camera, buildScene, displayName, add, sub, mul } from './model.js';
 
 const opts = (list) => (list.length ? `[${list.join(', ')}]` : '');
@@ -232,6 +232,7 @@ export function generateSolid(doc, { standalone = true, comments = true, digits 
   const colorDefs = ctx.colors.definitions();
   const preamble = [];
   if (needsLua) preamble.push('\\usepackage{luatexja} % 日本語用 (LuaLaTeX でコンパイル)');
+  if (blocks.some((b) => needsAmssymb(b.lines.join('\n')))) preamble.push('\\usepackage{amssymb}');
   if (libraries.length) preamble.push(`\\usetikzlibrary{${libraries.join(', ')}}`);
 
   const build = (full, withComments) => {

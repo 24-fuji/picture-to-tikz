@@ -1,7 +1,7 @@
 // グラフモード → pgfplots コード変換 (DOM 非依存)
 
 import { fmt } from '../util.js';
-import { ColorRegistry, labelToTeX, needsUnicodeEngine, plainText } from '../tex.js';
+import { ColorRegistry, labelToTeX, needsUnicodeEngine, needsAmssymb, plainText } from '../tex.js';
 import { parseExpr, toPgf, toTeX, exprToLatex } from './expr.js';
 import { SERIES_TYPES, restrictRange } from './model.js';
 
@@ -190,6 +190,7 @@ export function generateGraph(doc, { standalone = true, comments = true, digits 
   const colorDefs = colors.definitions();
   const preamble = ['\\usepackage{pgfplots}', '\\pgfplotsset{compat=1.18}'];
   if (needsLua) preamble.unshift('\\usepackage{luatexja} % 日本語用 (LuaLaTeX でコンパイル)');
+  if (needsAmssymb([xl, yl, title, ...all.flatMap((b) => b.lines)].join('\n'))) preamble.push('\\usepackage{amssymb}');
 
   const build = (full, withComments) => {
     const out = [];

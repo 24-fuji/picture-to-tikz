@@ -208,6 +208,7 @@ const UNICODE_TO_TEX = {
   '°': '^\\circ', '×': '\\times', '·': '\\cdot', '÷': '\\div', '±': '\\pm', '≤': '\\leq', '≥': '\\geq',
   '≠': '\\neq', '≒': '\\fallingdotseq', '≈': '\\approx', '∞': '\\infty', '∠': '\\angle ', '△': '\\triangle ',
   '⊥': '\\perp', '∥': '\\parallel', '√': '\\sqrt', '′': "'", '−': '-',
+  '≦': '\\leqq', '≧': '\\geqq', '∽': '\\backsim', '∴': '\\therefore', '∵': '\\because',
 };
 
 const MATH_UNICODE = new RegExp(`[${Object.keys(UNICODE_TO_TEX).join('')}]`);
@@ -284,6 +285,8 @@ const TEX_SYMBOLS = {
   ell: 'ℓ', partial: '∂', nabla: '∇', hbar: 'ℏ', equiv: '≡', sim: '∼', simeq: '≃', propto: '∝',
   therefore: '∴', because: '∵', subset: '⊂', supset: '⊃', cup: '∪', cap: '∩', forall: '∀', exists: '∃',
   leftrightarrow: '↔', Leftrightarrow: '⇔', mapsto: '↦', cong: '≅', parallelogram: '▱', square: '□',
+  leqq: '≦', geqq: '≧', backsim: '∽', ni: '∋', notin: '∉', emptyset: '∅', varnothing: '∅', Leftarrow: '⇐',
+  frown: '⌒', iint: '∬', oint: '∮', prod: 'Π', binom: '',
   '{': '{', '}': '}', '%': '%', '$': '$', '&': '&', '#': '#', _: '_', textbackslash: '\\',
 };
 
@@ -448,3 +451,9 @@ export function toMonochromeStyle(style) {
   }
   return out;
 }
+
+/** amssymb が必要な記号 (高校の ≦ ≧ ≒ ∽ ∴ ∵、太字の ℝ など) */
+const AMSSYMB = /\\(leqq|geqq|fallingdotseq|backsim|therefore|because|mathbb|varnothing|square|blacksquare|lesssim|gtrsim|nleqq|ngeqq|subsetneq|supsetneq|triangleq|smallsetminus)(?![A-Za-z])/;
+
+/** 出力に amssymb の記号が入っているか (入っていればプリアンブルで読み込む) */
+export const needsAmssymb = (source) => AMSSYMB.test(source.replace(/(^|[^\\])%.*$/gm, '$1'));
