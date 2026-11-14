@@ -299,3 +299,77 @@ test('数式モード: 複数行の数式の位置合わせ', () => {
   assert.deepEqual(alignLines('f(x) &= (x+1)^2 \\\\\n&= x^2 \\\\\nA = \\begin{pmatrix}a & b\\end{pmatrix}'), ['f(x) = (x+1)^2', '= x^2', 'A = \\begin{pmatrix}a & b\\end{pmatrix}']);
   assert.deepEqual(blockToTeX(createBlock('align', 'f(x) = (x+1)^2\n= x^2 + 2x + 1')), ['\\begin{align*}', '  f(x) &= (x+1)^2 \\\\', '  &= x^2 + 2x + 1', '\\end{align*}']);
 });
+
+import { createSolidDoc, createSolidElement, derivedVertexIndices, solidVertexIds, resolveSolid, camera, project, unprojectAtHeight, buildScene, displayName as solidName, withDependents as solidDependents } from '../web/js/solid/model.js';
+import { generateSolid } from '../web/js/solid/tikz.js';
+
+/** テスト用: 立方体 ABCD-EFGH (A, B は底面の手前の辺) */
+function cubeDoc() {
+  const doc = createSolidDoc();
+  const add = (el) => {
+    doc.elements.push(el);
+    return el.id;
+  };
+  const P = (x, y, z, label) => add(createSolidElement('point', { def: { kind: 'free', x, y, z }, label, dot: false }));
+  const A = P(2, 0, 0, 'A');
+  const B = P(2, 2, 0, 'B');
+  const cube = createSolidElement('cube', { a: A, b: B });
+  add(cube);
+  derivedVertexIndices(cube).forEach((k, i) => add(createSolidElement('point', { def: { kind: 'vertex', solid: cube.id, k }, label: 'CDEFGH'[i], dot: false })));
+  return { doc, add, cube };
+}
+
+test('立体: 投影と、床面への逆変換', () => {
+  for (const projection of ['ortho', 'oblique']) {
+    const cam = camera({ ...createSolidDoc().settings, projection });
+    const p = { x: 1.2, y: -0.7, z: 0.5 };
+    const back = unprojectAtHeight(cam, project(cam, p), p.z);
+    assert.ok(Math.abs(back.x - p.x) < 1e-9 && Math.abs(back.y - p.y) < 1e-9, projection);
+    // 見る方向に動かしても画面上の位置は変わらない
+    const q = project(cam, { x: p.x + cam.d.x, y: p.y + cam.d.y, z: p.z + cam.d.z });
+    assert.ok(Math.abs(q.x - project(cam, p).x) < 1e-9 && Math.abs(q.y - project(cam, p).y) < 1e-9, projection);
+  }
+});
+
+test('立体: 立方体の頂点と見えない辺', () => {
+  const { doc, cube } = cubeDoc();
+  assert.equal(solidName(cube, doc), '立方体 ABCD-EFGH');
+  const geo = resolveSolid(doc);
+  const g = geo.get(solidVertexIds(doc, cube)[6]);
+  assert.deepEqual([g.x, g.y, g.z], [0, 2, 2]); // G
+  const item = buildScene(doc, geo, camera(doc.settings)).get(cube.id);
+  const hidden = item.lines.filter((l) => l.runs.every((r) => r.hidden));
+  assert.equal(hidden.length, 3); // D に集まる 3 本
+  assert.equal(item.faces.length, 3);
+  const { code } = generateSolid(doc, { comments: false });
+  assert.match(code, /\\begin\{tikzpicture\}\[x=\{\(-0\.423cm,-0\.31cm\)\}, y=\{\(0\.906cm,-0\.145cm\)\}, z=\{\(0cm,0\.94cm\)\}/);
+  assert.match(code, /\\coordinate \(G\) at \(0,2,2\);/);
+  assert.match(code, /\\draw\[dashed\] \(C\) -- \(D\) -- \(A\);/);
+  assert.match(code, /\\draw\[dashed\] \(D\) -- \(H\);/);
+});
+
+test('立体: 対角線は立方体の中を通るので破線, 立方体を消すと頂点と対角線も消える', () => {
+  const { doc, add, cube } = cubeDoc();
+  const ids = solidVertexIds(doc, cube);
+  const diag = createSolidElement('segment', { a: ids[0], b: ids[6] });
+  add(diag);
+  assert.match(generateSolid(doc, { comments: false }).code, /\\draw\[dashed\] \(A\) -- \(G\);/);
+  assert.equal(solidDependents(doc, [cube.id]).size, 1 + 6 + 1);
+  doc.settings.hidden = 'none';
+  assert.ok(!generateSolid(doc).code.includes('dashed'));
+});
+
+test('立体: 円柱の底面は奥の半分が破線, 斜投影の基底', () => {
+  const doc = createSolidDoc();
+  const c = createSolidElement('point', { def: { kind: 'free', x: 0, y: 0, z: 0 }, label: 'O' });
+  const cyl = createSolidElement('cylinder', { c: c.id, r: 1, h: 2 });
+  doc.elements.push(c, cyl);
+  const item = buildScene(doc, resolveSolid(doc), camera(doc.settings)).get(cyl.id);
+  const base = item.curves[0].runs;
+  const hiddenSpan = base.filter((r) => r.hidden).reduce((a, r) => a + r.t1 - r.t0, 0);
+  assert.ok(Math.abs(hiddenSpan - 180) < 1, String(hiddenSpan));
+  assert.ok(item.curves[1].runs.every((r) => !r.hidden)); // 上面は全部見える
+  assert.equal(item.lines.length, 2); // 輪郭の母線
+  doc.settings.projection = 'oblique';
+  assert.match(generateSolid(doc).code, /x=\{\(-0\.354cm,-0\.354cm\)\}, y=\{\(1cm,0cm\)\}, z=\{\(0cm,1cm\)\}/);
+});
