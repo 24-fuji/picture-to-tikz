@@ -290,8 +290,10 @@ export class GraphEditor {
       'outer north east': [1.03, 1, 0, 1],
     }[ax.legend] || [0.97, 0.97, 1, 1];
     const o = 0.2;
-    const ax0 = pos[0] * w + (pos[2] ? -o - fw : o);
-    const ay1 = pos[1] * h + (pos[3] ? -o : o + fh);
+    // ドラッグで動かした量 (legend style の xshift / yshift)
+    const sh = labelShift(ax, 'legend') || { x: 0, y: 0 };
+    const ax0 = pos[0] * w + (pos[2] ? -o - fw : o) + sh.x;
+    const ay1 = pos[1] * h + (pos[3] ? -o : o + fh) + sh.y;
     // ax0, ay1: 枠の左上 (pt)
     const items = [];
     const tl = this.P(ax0, ay1);
@@ -299,6 +301,8 @@ export class GraphEditor {
       node: s('rect', { x: tl.x, y: tl.y, width: fw * k, height: fh * k, fill: '#fff', stroke: '#000', 'stroke-width': AXIS_LW * k }),
       bounds: { minX: tl.x - o * k, minY: tl.y - o * k, maxX: tl.x + (fw + o) * k, maxY: tl.y + (fh + o) * k },
     });
+    // 凡例 (式など) は枠ごとドラッグで動かせる
+    if (this.labelBoxes) this.labelBoxes.push({ id: 'axis', key: 'legend', b: items[0].bounds });
     let y = ay1 - LEGEND_YSEP;
     entries.forEach((series, i) => {
       y -= rowHalf[i];

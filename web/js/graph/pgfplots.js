@@ -191,7 +191,12 @@ export function generateGraph(doc, { standalone = true, comments = true, digits 
   const tsh = shiftOptions(labelShift(ax, 'title'));
   if (title && tsh.length) a.push(`title style={${tsh.join(', ')}}`);
   if (ax.equal) a.push('axis equal image');
-  if (ctx.anyLegend && ax.legend !== 'none') a.push(`legend pos=${ax.legend}`, 'legend cell align=left');
+  if (ctx.anyLegend && ax.legend !== 'none') {
+    a.push(`legend pos=${ax.legend}`, 'legend cell align=left');
+    // 画面でドラッグして動かした凡例
+    const lsh = shiftOptions(labelShift(ax, 'legend'));
+    if (lsh.length) a.push(`legend style={${lsh.join(', ')}}`);
+  }
 
   const extra = [];
   if (ax.origin && ax.lines === 'middle' && ax.xmin < 0 && ax.xmax > 0 && ax.ymin < 0 && ax.ymax > 0) {
