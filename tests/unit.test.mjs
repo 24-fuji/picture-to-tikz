@@ -6,7 +6,8 @@ import { detectTextMode, labelToTeX, evalColor, ColorRegistry, directionToPositi
 import { parseExpr, toPgf, toTeX, compileJS, analyze } from '../web/js/graph/expr.js';
 import { createFigureDoc, createElement, freePoint, vertexLabelPosition, edgeLabelPosition, angleGeometry, resolveFigure, withDependents, migrateFigure, nextPointLabel } from '../web/js/figure/model.js';
 import { generateFigure } from '../web/js/figure/tikz.js';
-import { createGraphDoc, createSeries, tickStep } from '../web/js/graph/model.js';
+import { createGraphDoc, createSeries, tickStep, snapStep } from '../web/js/graph/model.js';
+import { scrubValue, wheelSteps } from '../web/js/scrub.js';
 import { generateGraph } from '../web/js/graph/pgfplots.js';
 
 test('文字の自動判定: 数式か文章か', () => {
@@ -670,4 +671,21 @@ test('グラフ: 軸の数字は書く / 書かないを選べる (既定は書�
   const on = generateGraph(g).code;
   assert.ok(!on.includes('ticks=none'));
   assert.ok(on.includes('major tick length=0pt') && on.includes('xtick distance=2, ytick distance=2'), on);
+});
+
+test('数値の欄: ドラッグ・ホイールの増減', () => {
+  assert.equal(scrubValue(0.1, 2, 0.1), 0.3);
+  assert.equal(scrubValue(1, 2.4, 0.5), 2);
+  assert.equal(scrubValue(1, 0.3, 0.1, { fine: true }), 1.03);
+  assert.equal(scrubValue(1, -50, 0.1, { min: 0.05 }), 0.05);
+  assert.equal(scrubValue(3, 9, 0.5, { max: 4.9 }), 4.9);
+  assert.equal(wheelSteps({ deltaMode: 0, deltaY: -120 }), 1);
+  assert.equal(wheelSteps({ deltaMode: 1, deltaY: 3 }), -1);
+  assert.equal(wheelSteps({ deltaMode: 0, deltaY: -10 }), 0.25);
+});
+
+test('表示範囲の刻みは範囲の広さに合わせる', () => {
+  const ax = createGraphDoc().axis;
+  assert.equal(snapStep(ax, 'x'), 0.5);
+  assert.equal(snapStep({ ...ax, xmin: 0, xmax: 100 }, 'x'), 5);
 });

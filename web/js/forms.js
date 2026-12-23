@@ -2,6 +2,7 @@
 
 import { h } from './util.js';
 import { PALETTE, cssColor } from './tex.js';
+import { scrubbable } from './scrub.js';
 
 /**
  * 入力欄とモデルの対応を保持し、モデル側の変更 (ドラッグなど) を
@@ -38,7 +39,7 @@ export class Binder {
 }
 
 let fieldSeq = 0;
-const nextKey = () => `f${++fieldSeq}`;
+export const nextKey = () => `f${++fieldSeq}`;
 
 export function row(label, control, { hint, wide } = {}) {
   return h(
@@ -77,8 +78,9 @@ export function section(title, ...children) {
   return box;
 }
 
-export function numberField(binder, { get, set, step = 0.1, min, max, width }) {
-  const key = nextKey();
+/** 数値の欄. ドラッグ・ホイールでも増減できる (scrub は scrubbable の設定) */
+export function numberField(binder, { get, set, step = 0.1, min, max, width, scrub }) {
+  let key = nextKey();
   const input = h('input', { type: 'number', step, min, max, class: 'num', style: width ? { width } : null });
   input.addEventListener('input', () => {
     const v = parseFloat(input.value);
@@ -88,7 +90,10 @@ export function numberField(binder, { get, set, step = 0.1, min, max, width }) {
     const v = get(binder.store.state);
     input.value = v === undefined || v === null || v === '' ? '' : String(+Number(v).toFixed(3));
   });
-  return input;
+  input.addEventListener('scrubstart', () => {
+    key = nextKey();
+  });
+  return scrubbable(input, scrub);
 }
 
 export function textField(binder, { get, set, placeholder, className = 'txt' }) {
