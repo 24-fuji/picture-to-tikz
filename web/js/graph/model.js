@@ -153,6 +153,33 @@ export function snapStep(axis, which) {
   return t / ({ 1: 2, 2: 4, 5: 5 }[Math.round(t / 10 ** Math.floor(Math.log10(t)))] || 2);
 }
 
+/** 表示範囲の端の値の刻み. 動かしても、出力の数値が半端にならないようにする */
+const rangeGrid = (axis, which) => snapStep(axis, which) / 5;
+const toGrid = (v, grid) => +(Math.round(v / grid) * grid).toFixed(6);
+
+/** 表示範囲を (dx, dy) だけずらした範囲 (広さは変えない) */
+export function panRange(axis, dx, dy) {
+  const x = toGrid(dx, rangeGrid(axis, 'x'));
+  const y = toGrid(dy, rangeGrid(axis, 'y'));
+  const move = (v, d) => +(v + d).toFixed(6);
+  return { xmin: move(axis.xmin, x), xmax: move(axis.xmax, x), ymin: move(axis.ymin, y), ymax: move(axis.ymax, y) };
+}
+
+/** 点 at を動かさずに、表示範囲の広さを k 倍にした範囲 (丸めない). 狭すぎ・広すぎになるときは null */
+export function zoomRange(range, k, at) {
+  const f = (v, c) => c + (v - c) * k;
+  const out = { xmin: f(range.xmin, at.x), xmax: f(range.xmax, at.x), ymin: f(range.ymin, at.y), ymax: f(range.ymax, at.y) };
+  const sizes = [out.xmax - out.xmin, out.ymax - out.ymin];
+  return sizes.every((v) => v >= 0.5 && v <= 10000) ? out : null;
+}
+
+/** 表示範囲の端を、広さに合う刻みに丸める */
+export function roundRange(axis, range) {
+  const a = { ...axis, ...range };
+  const [gx, gy] = [rangeGrid(a, 'x'), rangeGrid(a, 'y')];
+  return { xmin: toGrid(a.xmin, gx), xmax: toGrid(a.xmax, gx), ymin: toGrid(a.ymin, gy), ymax: toGrid(a.ymax, gy) };
+}
+
 /**
  * 軸の枠の大きさ (pt). 出力は scale only axis なので、枠がちょうど width × height になる.
  * 縦横の目盛りをそろえる (axis equal image) ときは、1 目盛りの長さを短い方に合わせて枠を縮める

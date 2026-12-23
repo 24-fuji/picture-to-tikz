@@ -19,6 +19,7 @@ import {
   withDependents,
   withAncestors,
   movableRoots,
+  radiusTarget,
   nextPointLabel,
   angleGeometry,
 } from './model.js';
@@ -33,7 +34,7 @@ const THREE_POINTS = [['point'], ['point'], ['point']];
  * open: 点を好きなだけ置ける (Enter / ダブルクリック / 最初の点で確定), drag: ドラッグでも 2 点目を決められる
  */
 export const TOOLS = [
-  { id: 'select', label: '選択・移動', key: 'V', hint: '点や図形をドラッグで動かす (関係は保たれます)。クリックで選択、空白をドラッグで範囲選択' },
+  { id: 'select', label: '選択・移動', key: 'V', hint: '点や図形をドラッグで動かす。円は円周か半径をドラッグで大きさが変わり、選んでから内側をドラッグで移動。空白をドラッグで範囲選択' },
   { id: 'point', label: '点', key: 'D', steps: [['point']], hint: 'クリックで点を置く。図形の上なら図形上の点、交わるところなら交点になります' },
   { id: 'midpoint', label: '中点', key: 'M', steps: [['point', 'segment'], ['point']], hint: '2 点か線分をクリック' },
   { id: 'intersect', label: '交点', key: 'I', steps: [['path'], ['path']], hint: '交わる 2 つの図形をクリック' },
@@ -79,6 +80,12 @@ const SNAP_PX = 10;
 /** 入力が受け付ける種類に合う図形か */
 function objectMatches(el, kinds) {
   return kinds.some((k) => (k === 'segment' && el.type === 'segment') || (k === 'linear' && isLinear(el)) || (k === 'circle' && el.type === 'circle') || (k === 'path' && isPath(el)));
+}
+
+/** 中心から見た向きに合う、大きさを変えるカーソル */
+function resizeCursor(c, p) {
+  const i = Math.round((Math.atan2(p.y - c.y, p.x - c.x) / Math.PI) * 4 + 8) % 4;
+  return ['ew-resize', 'nesw-resize', 'ns-resize', 'nwse-resize'][i];
 }
 
 export class FigureEditor {
@@ -524,6 +531,36 @@ export class FigureEditor {
     return null;
   }
 
+  /**
+   * その図形をつかんで動かすと大きさが変わるなら、その操作 (op). 円周・円の半径・楕円の周・角度マーク.
+   * 複数選択しているときは、まとめて動かす方を優先する
+   */
+  resizeOp(el, world) {
+    if (el.locked || (this.selection.size > 1 && this.selection.has(el.id))) return null;
+    const g = this.geo.get(el.id);
+    if (!g) return null;
+    const tol = HIT_PX / this.view.ppu;
+    const base = { kind: 'resize', type: el.type, start: world, moved: false };
+    if (el.type === 'angle') return { ...base, id: el.id, c: g.o, r0: g.radius };
+    if (el.type === 'ellipse') {
+      const v = Math.hypot((world.x - g.c.x) / g.rx, (world.y - g.c.y) / g.ry);
+      return Math.abs(v - 1) * Math.min(g.rx, g.ry) <= tol ? { ...base, id: el.id, c: g.c, rx: g.rx, ry: g.ry } : null;
+    }
+    const target = radiusTarget(this.doc, el);
+    const circle = target && this.geo.get(target.circle.id);
+    if (!circle || (el.type === 'circle' && Math.abs(dist(world, circle.c) - circle.r) > tol)) return null;
+    return { ...base, type: 'circle', id: target.circle.id, c: { ...circle.c }, r0: circle.r, points: new Map(target.points.map((id) => [id, { ...this.geo.get(id) }])) };
+  }
+
+  /** 選択中の円・楕円の内側か (つかむと、大きさを変えずに動かせる) */
+  insideSelected(world) {
+    const [el, ...rest] = this.selectedElements();
+    if (!el || rest.length || el.locked || !el.visible) return null;
+    const g = this.geo.get(el.id);
+    if (!g || !['circle', 'ellipse'].includes(el.type)) return null;
+    return Math.hypot((world.x - g.c.x) / (g.rx ?? g.r), (world.y - g.c.y) / (g.ry ?? g.r)) < 1 ? el : null;
+  }
+
   /* ---------------- 作図 ---------------- */
 
   /** プレビュー用の入力: これまでの入力 + ポインタの位置 (次が点か位置のとき) */
@@ -800,7 +837,9 @@ export class FigureEditor {
       this.op = { kind: 'label', id: lab.el.id, key: lab.key, start: screen, orig: { x: sh.x || 0, y: sh.y || 0 }, moved: false };
       return;
     }
-    const el = this.hit(world);
+    const hit = this.hit(world);
+    const inside = !hit && !(e.shiftKey || e.ctrlKey || e.metaKey) && this.insideSelected(world);
+    const el = hit || inside;
     if (!el) {
       if (!(e.shiftKey || e.ctrlKey || e.metaKey)) this.setSelection([]);
       this.op = { kind: 'box', start: world, current: world, additive: e.shiftKey || e.ctrlKey || e.metaKey, base: new Set(this.selection) };
@@ -815,6 +854,11 @@ export class FigureEditor {
       this.setSelection([el.id]);
     }
     if (el.locked) return;
+    const resize = !inside && !(e.shiftKey || e.ctrlKey || e.metaKey) && this.resizeOp(el, world);
+    if (resize) {
+      this.op = resize;
+      return;
+    }
     if (el.type === 'point' && el.def.kind === 'on') {
       // 図形上の点は図形に沿って動かす
       this.op = { kind: 'slide', id: el.id, moved: false };
@@ -824,11 +868,13 @@ export class FigureEditor {
     const ids = this.selection.has(el.id) ? this.selection : new Set([el.id]);
     const roots = movableRoots(this.doc, ids);
     if (!roots.length) {
+      if (inside) this.setSelection([]);
       if (el.type === 'point') this.flash('この点はほかの図形から決まるので、元の点を動かしてください');
       return;
     }
     this.op = {
       kind: 'move',
+      inside: !!inside,
       start: world,
       moved: false,
       originals: new Map(roots.map((x) => [x.id, x.type === 'text' ? { x: x.x, y: x.y } : { x: x.def.x, y: x.def.y }])),
@@ -856,6 +902,30 @@ export class FigureEditor {
         if (op.key === 'r') el.def.r = Math.max(0.05, dist(g.c, world));
         else if (op.key === 'rx') el.rx = Math.max(0.05, Math.abs(world.x - g.c.x));
         else el.ry = Math.max(0.05, Math.abs(world.y - g.c.y));
+      }, { history: false, reason: 'drag' });
+    } else if (op?.kind === 'resize') {
+      if (!op.moved && dist(world, op.start) * this.view.ppu < 3) return;
+      if (!op.moved) {
+        op.moved = true;
+        this.store.checkpoint();
+      }
+      // 中心からの距離が変わった分だけ、大きさを変える
+      const delta = dist(world, op.c) - dist(op.start, op.c);
+      this.store.update((st) => {
+        const find = (id) => st.figure.elements.find((x) => x.id === id);
+        const el = find(op.id);
+        if (!el) return;
+        if (op.type === 'angle') el.radius = Math.max(0.1, op.r0 + delta);
+        else if (op.type === 'ellipse') {
+          const size = (p) => Math.hypot((p.x - op.c.x) / op.rx, (p.y - op.c.y) / op.ry);
+          const k = Math.max(size(world) / size(op.start), 0.05 / Math.min(op.rx, op.ry));
+          el.rx = op.rx * k;
+          el.ry = op.ry * k;
+        } else {
+          const r = Math.max(0.05, op.r0 + delta);
+          if (el.def.kind === 'radius') el.def.r = r;
+          for (const [id, p] of op.points) Object.assign(find(id).def, { x: op.c.x + ((p.x - op.c.x) * r) / op.r0, y: op.c.y + ((p.y - op.c.y) * r) / op.r0 });
+        }
       }, { history: false, reason: 'drag' });
     } else if (op?.kind === 'slide') {
       if (!op.moved) {
@@ -922,7 +992,7 @@ export class FigureEditor {
       this.hoverId = el?.id || null;
       this.snapMark = null;
       const draggable = lab || (el && !el.locked && (el.type !== 'point' || el.def.kind === 'free' || el.def.kind === 'on'));
-      this.svg.style.cursor = this.hitHandle(screen) ? 'crosshair' : draggable ? 'move' : el ? 'pointer' : '';
+      this.svg.style.cursor = this.hitHandle(screen) ? 'crosshair' : !lab && el && this.resizeOp(el, world) ? resizeCursor(this.resizeOp(el, world).c, world) : draggable || (!el && this.insideSelected(world)) ? 'move' : el ? 'pointer' : '';
     }
     this.render();
     this.status();
@@ -956,6 +1026,8 @@ export class FigureEditor {
     const op = this.op;
     this.op = null;
     if (this.svg.hasPointerCapture(e.pointerId)) this.svg.releasePointerCapture(e.pointerId);
+    // 選択中の円の内側を、動かさずにクリックした: 空白のクリックと同じく選択を外す
+    if (op?.inside && !op.moved) this.setSelection([]);
     if (op?.kind === 'box') {
       this.render();
       return;

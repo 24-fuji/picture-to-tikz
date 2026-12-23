@@ -121,6 +121,35 @@ export function movableRoots(doc, ids) {
   return doc.elements.filter((el) => withAncestors(doc, ids).has(el.id) && !el.locked && ((el.type === 'point' && el.def.kind === 'free') || el.type === 'text'));
 }
 
+/**
+ * 円周か半径をつかんで大きさを変えるときの対象.
+ * el は円、または円の半径になっている線分 (中心と円周上の点を結ぶもの).
+ * 戻り値は { circle, points }: points は中心からの距離を変える自由な点の id (半径の数値で決まる円では空).
+ * ほかの図形から決まる円など、大きさを変えられないときは null
+ */
+export function radiusTarget(doc, el) {
+  const byId = (id) => doc.elements.find((x) => x.id === id);
+  const onCircle = (circle, id) => circle.def.p === id || (byId(id)?.def?.kind === 'on' && byId(id).def.obj === circle.id);
+  const circle =
+    el.type === 'circle'
+      ? el
+      : el.type === 'segment'
+        ? doc.elements.find((x) => x.type === 'circle' && x.visible && !x.locked && x.def.c && ((x.def.c === el.a && onCircle(x, el.b)) || (x.def.c === el.b && onCircle(x, el.a))))
+        : null;
+  if (!circle) return null;
+  const d = circle.def;
+  if (d.kind === 'radius') return { circle, points: [] };
+  let points = [d.p];
+  if (d.kind === 'three') points = [d.a, d.b, d.c];
+  else {
+    // 中心が直径の両端の中点なら、両端を動かして中心を保つ
+    const c = byId(d.c);
+    if (c?.def.kind === 'mid' && [c.def.a, c.def.b].includes(d.p)) points = [c.def.a, c.def.b];
+    else if (withAncestors(doc, [d.c]).has(d.p)) return null;
+  }
+  return points.every((id) => byId(id)?.def.kind === 'free' && !byId(id).locked) ? { circle, points } : null;
+}
+
 /* ---------------- 幾何の計算 ---------------- */
 
 const sub = (p, q) => ({ x: p.x - q.x, y: p.y - q.y });
