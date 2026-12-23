@@ -147,6 +147,12 @@ export function tickStep(axis, which) {
   return nice * 10 ** exp;
 }
 
+/** 値を動かすときの刻み (目盛り 1 → 0.5, 2 → 0.5, 5 → 1). 点のドラッグの吸着と、表示範囲の増減に使う */
+export function snapStep(axis, which) {
+  const t = tickStep(axis, which);
+  return t / ({ 1: 2, 2: 4, 5: 5 }[Math.round(t / 10 ** Math.floor(Math.log10(t)))] || 2);
+}
+
 /**
  * 軸の枠の大きさ (pt). 出力は scale only axis なので、枠がちょうど width × height になる.
  * 縦横の目盛りをそろえる (axis equal image) ときは、1 目盛りの長さを短い方に合わせて枠を縮める

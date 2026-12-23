@@ -1076,6 +1076,12 @@ textarea {
   width: 68px;
 }
 
+/* ドラッグで増減できる数値の欄 (入力中は普通の文字入力) */
+.scrub:not(:focus) {
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
 select {
   max-width: 100%;
   padding-right: 4px;

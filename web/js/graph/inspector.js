@@ -1,11 +1,12 @@
 // グラフモードのプロパティパネル: 軸の設定・系列の一覧・選択中の系列の編集
 
 import { h } from '../util.js';
-import { Binder, row, section, numberField, textField, selectField, checkField, rangeField, colorField, button } from '../forms.js';
+import { Binder, nextKey, row, section, numberField, textField, selectField, checkField, rangeField, colorField, button } from '../forms.js';
 import { mathTextField, exprField } from '../mathfields.js';
 import { LINE_WIDTHS, DASHES, POSITIONS, cssColor } from '../tex.js';
 import { ICONS } from '../icons.js';
-import { SERIES_TYPES, MARKS, createSeries, exprLabel } from './model.js';
+import { scrubbable } from '../scrub.js';
+import { SERIES_TYPES, MARKS, createSeries, exprLabel, snapStep } from './model.js';
 import { seriesDisplay } from './pgfplots.js';
 
 export class GraphInspector {
@@ -138,17 +139,22 @@ export class GraphInspector {
         if (x) x[key] = conv(v);
       },
     });
-    const nullableNum = (key, placeholder) => {
+    // 空欄 (表示範囲いっぱい) からドラッグしたときは、表示範囲の端 (axisKey) から動かす
+    const nullableNum = (key, placeholder, axisKey) => {
+      let undoKey = nextKey();
       const input = h('input', { type: 'number', step: 0.1, class: 'num', placeholder });
+      input.addEventListener('scrubstart', () => {
+        undoKey = nextKey();
+      });
       input.addEventListener('input', () => {
         const v = input.value.trim() === '' ? null : parseFloat(input.value);
-        if (v === null || Number.isFinite(v)) b.set((st) => { S(st)[key] = v; }, `nn-${key}`);
+        if (v === null || Number.isFinite(v)) b.set((st) => { S(st)[key] = v; }, undoKey);
       });
       b.add(input, () => {
         const v = S(b.store.state)?.[key];
         input.value = v === null || v === undefined ? '' : String(v);
       });
-      return input;
+      return scrubbable(input, { initial: () => b.store.state.graph.axis[axisKey] });
     };
 
     const rows = [];
@@ -172,7 +178,7 @@ export class GraphInspector {
     switch (sel.type) {
       case 'function':
         rows.push(...exprRow('expr', 'y =', ['x']));
-        rows.push(row('x の範囲', h('span', { class: 'xy' }, nullableNum('from', '左端'), '〜', nullableNum('to', '右端')), { hint: '空欄は表示範囲いっぱい' }));
+        rows.push(row('x の範囲', h('span', { class: 'xy' }, nullableNum('from', '左端', 'xmin'), '〜', nullableNum('to', '右端', 'xmax')), { hint: '空欄は表示範囲いっぱい' }));
         rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 }), { hint: '多いほどなめらか' }));
         rows.push(row('', checkField(b, { ...f('restrict'), label: '表示範囲外で線を切る (1/x, tan x など)' })));
         rows.push(...legendRows({ fromExpr: true }), ...styleRows());
@@ -240,12 +246,24 @@ export class GraphInspector {
       get: (st) => st.graph.axis[key],
       set: (st, v) => { st.graph.axis[key] = conv(v); },
     });
-    const range = (lo, hi) => h('span', { class: 'xy' }, numberField(b, { ...A(lo), step: 0.5 }), '〜', numberField(b, { ...A(hi), step: 0.5 }));
+    // ドラッグ・ホイールでは、範囲の広さに合う刻みで動かし、左端と右端 (下端と上端) が入れ替わらないようにする
+    const range = (which) => {
+      const [lo, hi] = [`${which}min`, `${which}max`];
+      const ax = () => b.store.state.graph.axis;
+      const step = () => snapStep(ax(), which);
+      return h(
+        'span',
+        { class: 'xy' },
+        numberField(b, { ...A(lo), step: 0.5, scrub: { step, limits: (size) => ({ max: ax()[hi] - size }) } }),
+        '〜',
+        numberField(b, { ...A(hi), step: 0.5, scrub: { step, limits: (size) => ({ min: ax()[lo] + size }) } }),
+      );
+    };
     return [
       section(
         '座標軸',
-        row('x の表示範囲', range('xmin', 'xmax')),
-        row('y の表示範囲', range('ymin', 'ymax')),
+        row('x の表示範囲', range('x')),
+        row('y の表示範囲', range('y')),
         row('軸の形', selectField(b, { ...A('lines'), options: [{ value: 'middle', label: '中央で交差 (数学)' }, { value: 'box', label: '枠で囲む' }, { value: 'left', label: '左下 L 字' }] })),
         row('軸の数字', selectField(b, {
           get: (st) => (st.graph.axis.tickLabels ? 'show' : 'none'),

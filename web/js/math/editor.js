@@ -3,6 +3,7 @@
 
 import { h } from '../util.js';
 import { section } from '../forms.js';
+import { scrubbable } from '../scrub.js';
 import { FONT_SIZE_OPTIONS } from '../tex.js';
 import { ICONS } from '../icons.js';
 import { BLOCK_KINDS, WIDTHS, SYMBOL_GROUPS, createBlock, blockName, alignLines, spaceLines } from './model.js';
@@ -277,6 +278,7 @@ export class MathEditor {
   /** 余白: 行数を決めると、その高さの空きを入れる (解答欄など) */
   spaceView(b) {
     const input = h('input', { type: 'number', class: 'num', min: 0.5, max: 40, step: 0.5, value: spaceLines(b.content) || 3, 'aria-label': '余白の行数' });
+    scrubbable(input);
     const area = h('div', { class: 'math-space' });
     const fit = () => (area.style.height = `${(spaceLines(input.value) || 0) * 1.5}em`);
     input.addEventListener('input', () => {

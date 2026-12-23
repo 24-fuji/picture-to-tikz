@@ -9,7 +9,7 @@ import { cssColor, lineWidthPt, DASHES, labelToTeX, labelShift } from '../tex.js
 import { renderLabel, arrowTip } from '../figure/render.js';
 import { smoothControls } from '../figure/model.js';
 import { INNER_SEP } from '../labels.js';
-import { sampleSeries, ticks, tickStep, tickLabel, axisBox, axisCrossing } from './model.js';
+import { sampleSeries, ticks, tickStep, snapStep, tickLabel, axisBox, axisCrossing } from './model.js';
 import { legendText } from './pgfplots.js';
 
 /** 文字の大きさ (pt) */
@@ -122,11 +122,8 @@ export class GraphEditor {
 
   snapData(p, e) {
     if (e?.altKey) return p;
-    const ax = this.doc.axis;
-    // 目盛り 1 → 0.5 刻み, 2 → 0.5 刻み, 5 → 1 刻み で吸着
-    const sub = (t) => t / ({ 1: 2, 2: 4, 5: 5 }[Math.round(t / 10 ** Math.floor(Math.log10(t)))] || 2);
-    const gx = sub(tickStep(ax, 'x'));
-    const gy = sub(tickStep(ax, 'y'));
+    const gx = snapStep(this.doc.axis, 'x');
+    const gy = snapStep(this.doc.axis, 'y');
     return { x: +(Math.round(p.x / gx) * gx).toFixed(6), y: +(Math.round(p.y / gy) * gy).toFixed(6) };
   }
 
