@@ -13,6 +13,8 @@ const SPINNER_WIDTH = 18;
 const WHEEL_GAP = 300;
 /** タッチパッドなどの細かいスクロールで 1 刻みにする量 (px) */
 const WHEEL_PX = 40;
+/** ホイール 1 目盛りで変わる量 (欄の step がこれより細かければ step) */
+const WHEEL_STEP = 0.1;
 
 export const SCRUB_HINT = '左右にドラッグ、またはホイールで増減。クリックで入力';
 
@@ -41,10 +43,11 @@ if (typeof window !== 'undefined') {
 /**
  * input[type=number] をドラッグ・ホイールで動かせるようにする. 値を変えるたびに input イベントを出す.
  * ドラッグの始まりには scrubstart イベントを出す (元に戻す単位をドラッグごとに分けるため).
- * step: 1 刻みの大きさ (省略時は欄の step) / limits: 動かせる範囲 { min, max } (省略時は欄の min, max). 引数は 1 刻みの大きさ
- * initial: 空欄のときの始まりの値. いずれも操作のたびに呼ぶ関数
+ * step: ドラッグの 1 刻みの大きさ (省略時は欄の step) / wheelStep: ホイールの 1 目盛りの大きさ (数値. 整数の欄だけ指定する)
+ * limits: 動かせる範囲 { min, max } (省略時は欄の min, max). 引数は 1 刻みの大きさ
+ * initial: 空欄のときの始まりの値. step・limits・initial は操作のたびに呼ぶ関数
  */
-export function scrubbable(input, { step, limits, initial } = {}) {
+export function scrubbable(input, { step, wheelStep, limits, initial } = {}) {
   input.classList.add('scrub');
   input.title = SCRUB_HINT;
 
@@ -110,7 +113,7 @@ export function scrubbable(input, { step, limits, initial } = {}) {
     const whole = Math.trunc(rest);
     if (!whole) return;
     rest -= whole;
-    apply(current(), whole, stepSize());
+    apply(current(), whole, wheelStep ?? Math.min(WHEEL_STEP, num(input.step, WHEEL_STEP)));
   }, { passive: false });
   return input;
 }
