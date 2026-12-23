@@ -9,7 +9,7 @@ import { cssColor, lineWidthPt, DASHES, labelToTeX, labelShift } from '../tex.js
 import { renderLabel, arrowTip } from '../figure/render.js';
 import { smoothControls } from '../figure/model.js';
 import { INNER_SEP } from '../labels.js';
-import { sampleSeries, tickStep, axisBox, axisCrossing } from './model.js';
+import { sampleSeries, ticks, tickStep, tickLabel, axisBox, axisCrossing } from './model.js';
 import { legendText } from './pgfplots.js';
 
 /** 文字の大きさ (pt) */
@@ -191,7 +191,12 @@ export class GraphEditor {
     const cross = axisCrossing(ax);
     const xAxisY = middle ? Y(cross.y) : 0;
     const yAxisX = middle ? X(cross.x) : 0;
-    // 軸には目盛りの線も数字も付けない (出力も ticks=none)
+    // 目盛りの線は描かない. 数字は「書く」のときだけ (書かないときの出力は ticks=none)
+    const xt = ax.tickLabels ? ticks(ax.xmin, ax.xmax, tickStep(ax, 'x')) : [];
+    const yt = ax.tickLabels ? ticks(ax.ymin, ax.ymax, tickStep(ax, 'y')) : [];
+    // 軸が交わる所の数字は書かない (hide obscured ticks)
+    const xs = middle ? xt.filter((v) => Math.abs(v - cross.x) > 1e-9 * L.xr) : xt;
+    const ys = middle ? yt.filter((v) => Math.abs(v - cross.y) > 1e-9 * L.yr) : yt;
     // 軸の線
     const axisStroke = { stroke: '#000', 'stroke-width': AXIS_LW * k, fill: 'none' };
     if (boxed) {
@@ -207,6 +212,10 @@ export class GraphEditor {
       arrowLine(0, xAxisY, w, xAxisY);
       arrowLine(yAxisX, 0, yAxisX, h);
     }
+    // 目盛りの数字 (x は軸の下、y は軸の左)
+    const xl = xs.map((v) => this.label(tickLabel(v), { x: X(v), y: xAxisY }, 'below'));
+    const yl = ys.map((v) => this.label(tickLabel(v), { x: yAxisX, y: Y(v) }, 'left'));
+    items.push(...xl, ...yl);
     // 軸の名前
     const xlabel = labelToTeX(ax.xlabel, 'auto');
     const ylabel = labelToTeX(ax.ylabel, 'auto');
@@ -215,9 +224,12 @@ export class GraphEditor {
       if (xlabel) items.push(this.label(xlabel, { x: w, y: xAxisY }, 'right', { drag: { id: 'axis', key: 'xlabel' } }));
       if (ylabel) items.push(this.label(ylabel, { x: yAxisX, y: h }, 'above', { drag: { id: 'axis', key: 'ylabel' } }));
     } else {
-      // 目盛りの数字がないので、軸の名前は軸のすぐ外に付く (pgfplots の ticklabel cs)
-      if (xlabel) items.push(this.label(xlabel, { x: w / 2, y: 0 }, 'below', { drag: { id: 'axis', key: 'xlabel' } }));
-      if (ylabel) items.push(this.label(ylabel, { x: 0, y: h / 2 }, 'above', { rotate: 90, drag: { id: 'axis', key: 'ylabel' } }));
+      // 目盛りの数字の外側 (pgfplots の ticklabel cs): 数字のノードの外周までの距離. 数字がなければ軸のすぐ外
+      const sep = 2 * INNER_SEP * FONT_PT + 0.2;
+      const xd = xl.length ? sep + Math.max(...xl.map((l) => (l.height + l.depth) / k)) : 0;
+      const yd = yl.length ? sep + Math.max(...yl.map((l) => l.width / k)) : 0;
+      if (xlabel) items.push(this.label(xlabel, { x: w / 2, y: -xd }, 'below', { drag: { id: 'axis', key: 'xlabel' } }));
+      if (ylabel) items.push(this.label(ylabel, { x: -yd, y: h / 2 }, 'above', { rotate: 90, drag: { id: 'axis', key: 'ylabel' } }));
     }
     const title = labelToTeX(ax.title, 'auto');
     if (title) items.push(this.label(title, { x: w / 2, y: h + TITLE_SHIFT }, 'above', { drag: { id: 'axis', key: 'title' } }));

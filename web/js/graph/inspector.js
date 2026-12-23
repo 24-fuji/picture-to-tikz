@@ -5,7 +5,7 @@ import { Binder, row, section, numberField, textField, selectField, checkField, 
 import { mathTextField, exprField } from '../mathfields.js';
 import { LINE_WIDTHS, DASHES, POSITIONS, cssColor } from '../tex.js';
 import { ICONS } from '../icons.js';
-import { SERIES_TYPES, MARKS, createSeries } from './model.js';
+import { SERIES_TYPES, MARKS, createSeries, exprLabel } from './model.js';
 import { seriesDisplay } from './pgfplots.js';
 
 export class GraphInspector {
@@ -157,18 +157,11 @@ export class GraphInspector {
     // 式は見たまま入力する (分数・ルート・べき乗など). x^2 や / と打っても形になる
     const exprRow = (key, label, vars) => [row(label, exprField(b, { ...f(key), vars }))];
 
-    /** 凡例: 式から自動 / なし / 自分で書く (文字と数式) */
-    const legendRow = (auto) => {
-      const kinds = [...(auto ? [{ value: 'auto', label: '式から自動で付ける' }] : []), { value: 'none', label: 'なし' }, { value: 'custom', label: '自分で書く' }];
-      const kindOf = (x) => (x.legend === 'auto' ? 'auto' : x.legend ? 'custom' : 'none');
-      const rows = [row('凡例', selectField(b, {
-        get: (st) => kindOf(S(st)),
-        set: (st, v) => { S(st).legend = v === 'auto' ? 'auto' : v === 'none' ? '' : (kindOf(S(st)) === 'custom' ? S(st).legend : ' '); },
-        options: kinds,
-      }))];
-      if (kindOf(sel) === 'custom') rows.push(row('', mathTextField(b, { get: (st) => S(st).legend.trim(), set: (st, v) => { S(st).legend = v || ' '; }, placeholder: '例: 測定値 (数式は右の Σ)' })));
-      return rows;
-    };
+    /** ラベル (凡例に出す文字). グラフの式とは別に書く. fromExpr: 今の式を写すボタンを付ける */
+    const legendRows = ({ fromExpr = false } = {}) => [
+      row('ラベル', mathTextField(b, { ...f('legend'), placeholder: '例: y = αx (数式は右の Σ)' }), { hint: `凡例に出す文字です。空欄なら出しません${fromExpr ? '。式を変えてもラベルは変わりません' : ''}` }),
+      fromExpr ? row('', button('今の式をラベルに入れる', () => b.set((st) => { const x = S(st); x.legend = exprLabel(x.expr); }))) : null,
+    ];
 
     const styleRows = ({ dash = true, width = true } = {}) => [
       row('色', colorField(b, f('color'))),
@@ -182,13 +175,13 @@ export class GraphInspector {
         rows.push(row('x の範囲', h('span', { class: 'xy' }, nullableNum('from', '左端'), '〜', nullableNum('to', '右端')), { hint: '空欄は表示範囲いっぱい' }));
         rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 }), { hint: '多いほどなめらか' }));
         rows.push(row('', checkField(b, { ...f('restrict'), label: '表示範囲外で線を切る (1/x, tan x など)' })));
-        rows.push(...legendRow(true), ...styleRows());
+        rows.push(...legendRows({ fromExpr: true }), ...styleRows());
         break;
       case 'parametric':
         rows.push(...exprRow('xexpr', 'x(t) =', ['t']), ...exprRow('yexpr', 'y(t) =', ['t']));
         rows.push(row('t の範囲', h('span', { class: 'xy' }, exprField(b, { ...f('tmin'), vars: [] }), '〜', exprField(b, { ...f('tmax'), vars: [] })), { hint: '2π のような式も書けます' }));
         rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 })));
-        rows.push(...legendRow(false), ...styleRows());
+        rows.push(...legendRows(), ...styleRows());
         break;
       case 'data': {
         rows.push(row('表示', selectField(b, { ...f('mode'), options: [{ value: 'both', label: '線 + 点' }, { value: 'markers', label: '点のみ' }, { value: 'lines', label: '線のみ' }] })));
@@ -207,7 +200,7 @@ export class GraphInspector {
           ta.value = S(b.store.state).points.map((p) => `${p.x}, ${p.y}`).join('\n');
         });
         rows.push(row('データ', ta, { hint: 'グラフ上をクリックでも追加できます' }));
-        rows.push(...legendRow(false), ...styleRows());
+        rows.push(...legendRows(), ...styleRows());
         break;
       }
       case 'area':
@@ -254,6 +247,11 @@ export class GraphInspector {
         row('x の表示範囲', range('xmin', 'xmax')),
         row('y の表示範囲', range('ymin', 'ymax')),
         row('軸の形', selectField(b, { ...A('lines'), options: [{ value: 'middle', label: '中央で交差 (数学)' }, { value: 'box', label: '枠で囲む' }, { value: 'left', label: '左下 L 字' }] })),
+        row('軸の数字', selectField(b, {
+          get: (st) => (st.graph.axis.tickLabels ? 'show' : 'none'),
+          set: (st, v) => { st.graph.axis.tickLabels = v === 'show'; },
+          options: [{ value: 'none', label: '書かない' }, { value: 'show', label: '書く (−2, −1, 1, 2 など)' }],
+        })),
         row('x 軸の名前', mathTextField(b, { ...A('xlabel'), placeholder: '例: x、時間 t [s]' })),
         row('y 軸の名前', mathTextField(b, { ...A('ylabel'), placeholder: '例: y' })),
         row('タイトル', mathTextField(b, { ...A('title'), placeholder: '(なし)' })),

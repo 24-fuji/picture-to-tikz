@@ -1,7 +1,7 @@
 // グラフモードの文書定義と、プレビュー用の計算 (DOM 非依存)
 
 import { uid } from '../util.js';
-import { analyze } from './expr.js';
+import { analyze, parseExpr, toTeX } from './expr.js';
 import { isMonochrome } from '../tex.js';
 
 export const SERIES_TYPES = {
@@ -38,6 +38,7 @@ export function createGraphDoc() {
       title: '',
       xtick: '',
       ytick: '',
+      tickLabels: false,
       width: 7,
       height: 6,
       equal: false,
@@ -46,6 +47,7 @@ export function createGraphDoc() {
     },
     series: [],
     monochrome: true,
+    ownLabels: true,
   };
 }
 
@@ -67,12 +69,35 @@ export function monochromeGraph(doc) {
   return doc;
 }
 
+/** 関数の式を、ラベルに書く形 ($y = x^{2}$ など) にする. 解釈できない式なら '' */
+export function exprLabel(expr) {
+  try {
+    return `$y = ${toTeX(parseExpr(expr, ['x']))}$`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * ラベルが式に連動していた版のグラフを、1 回だけ直す.
+ * 連動 (legend: 'auto') は、そのときの式を書いたラベルにする (見た目は変わらず、以後は式と別々になる)
+ */
+export function separateLabels(doc) {
+  if (doc.ownLabels) return doc;
+  for (const s of doc.series) {
+    const text = (s.legend || '').trim();
+    s.legend = text !== 'auto' ? text : s.type === 'function' ? exprLabel(s.expr) : '';
+  }
+  doc.ownLabels = true;
+  return doc;
+}
+
 export function createSeries(type, doc, props = {}) {
   const lines = doc ? doc.series.filter((s) => ['function', 'parametric', 'data'].includes(s.type)).length : 0;
   const ax = doc?.axis || createGraphDoc().axis;
   const base = { id: uid('s'), type, visible: true, color: 'black', width: 'thick', dash: SERIES_DASHES[lines % SERIES_DASHES.length], legend: '' };
   const defaults = {
-    function: { expr: 'x^2', from: null, to: null, samples: 100, restrict: false, legend: 'auto' },
+    function: { expr: 'x^2', from: null, to: null, samples: 100, restrict: false },
     parametric: { xexpr: 'cos(t)', yexpr: 'sin(t)', tmin: '0', tmax: '2pi', samples: 100 },
     data: {
       points: [{ x: -2, y: 1 }, { x: -1, y: 2 }, { x: 0, y: 1.5 }, { x: 1, y: 3 }, { x: 2, y: 2.5 }],

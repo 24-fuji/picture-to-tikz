@@ -227,7 +227,7 @@ test('日本語を含むと LuaLaTeX 用のプリアンブル', () => {
 
 test('pgfplots: 凡例のない系列は forget plot', () => {
   const doc = createGraphDoc();
-  doc.series.push(createSeries('function', doc, { expr: 'x^2', legend: 'auto' }), createSeries('function', doc, { expr: 'x', legend: '' }));
+  doc.series.push(createSeries('function', doc, { expr: 'x^2', legend: '$y = x^{2}$' }), createSeries('function', doc, { expr: 'x', legend: '' }));
   const { code } = generateGraph(doc);
   assert.match(code, /\\addplot\[black, thick, domain=-4:4, samples=100\] \{x\^2\};\n\s+\\addlegendentry\{\$y = x\^\{2\}\$\}/);
   assert.match(code, /\{x\};/);
@@ -414,7 +414,7 @@ test('グラフの式: 見たまま入力 (LaTeX) → 式', () => {
 });
 
 import { monochromeFigure } from '../web/js/figure/model.js';
-import { monochromeGraph } from '../web/js/graph/model.js';
+import { monochromeGraph, separateLabels, exprLabel } from '../web/js/graph/model.js';
 import { monochromeSolid } from '../web/js/solid/model.js';
 
 test('白黒にする前に保存した図・立体・グラフは、読み込むときに 1 回だけ白黒にする', () => {
@@ -614,7 +614,7 @@ test('ラベルを動かした量は xshift / yshift で出力する (回した�
   // 軸には目盛りの線も数字も付けない
   assert.ok(gc.includes('ticks=none') && !gc.includes('xtick distance='));
   // 凡例 (式) は枠ごと動かす
-  g.series.push(createSeries('function', g, { expr: 'x^2' }));
+  g.series.push(createSeries('function', g, { expr: 'x^2', legend: 'y = x^2' }));
   g.axis.labelShift.legend = { x: -20, y: 48 };
   assert.ok(generateGraph(g).code.includes('legend style={xshift=-20pt, yshift=48pt}'));
 
@@ -634,4 +634,40 @@ test('サンプル: 数学と関係のないものはなく、数式モードに
   assert.ok(tex.includes('(iv)'));
   assert.ok(tex.includes('\\vspace{3\\baselineskip}'));
   assert.ok(tex.includes('\\usepackage{luatexja}'));
+});
+
+test('グラフ: ラベルは式と別に書き、式を変えても変わらない', () => {
+  const g = createGraphDoc();
+  const s = createSeries('function', g, { expr: '2x' });
+  g.series.push(s);
+  assert.ok(!generateGraph(g).code.includes('\\addlegendentry'), '書くまではラベルなし');
+  s.legend = '$y = \\alpha x$ のグラフ';
+  s.expr = '3x + 1';
+  const { code } = generateGraph(g);
+  assert.ok(code.includes('{3*x + 1}'), code);
+  assert.ok(code.includes('\\addlegendentry{$y = \\alpha x$ のグラフ}'), code);
+  assert.equal(exprLabel('x^2 - 2x'), '$y = x^{2} - 2x$');
+  assert.equal(exprLabel('x +'), '');
+});
+
+test('グラフ: 式に連動していたラベルは、読み込むときに今の式のラベルにする', () => {
+  const g = createGraphDoc();
+  delete g.ownLabels;
+  g.series.push(createSeries('function', g, { expr: 'x^2', legend: 'auto' }), createSeries('data', g, { legend: 'auto' }), createSeries('function', g, { legend: ' ' }), createSeries('function', g, { legend: '測定値' }));
+  separateLabels(g);
+  assert.deepEqual(g.series.map((s) => s.legend), ['$y = x^{2}$', '', '', '測定値']);
+  // 2 回目以降は何もしない (「auto」という文字のラベルも書ける)
+  g.series[0].legend = 'auto';
+  separateLabels(g);
+  assert.equal(g.series[0].legend, 'auto');
+});
+
+test('グラフ: 軸の数字は書く / 書かないを選べる (既定は書かない)', () => {
+  const g = createGraphDoc();
+  const off = generateGraph(g).code;
+  assert.ok(off.includes('ticks=none') && !off.includes('xtick distance='));
+  g.axis.tickLabels = true;
+  const on = generateGraph(g).code;
+  assert.ok(!on.includes('ticks=none'));
+  assert.ok(on.includes('major tick length=0pt') && on.includes('xtick distance=2, ytick distance=2'), on);
 });
