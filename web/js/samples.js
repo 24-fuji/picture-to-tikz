@@ -1,7 +1,7 @@
 // デモ用のサンプル
 
 import { createFigureDoc, createElement as E, freePoint } from './figure/model.js';
-import { createGraphDoc, createSeries } from './graph/model.js';
+import { createGraphDoc, createSeries, exprLabel } from './graph/model.js';
 import { createSolidDoc, createSolidElement as S, derivedVertexIndices } from './solid/model.js';
 import { createMathDoc, createBlock } from './math/model.js';
 
@@ -162,7 +162,7 @@ export const GRAPH_SAMPLES = [
       Object.assign(doc.axis, { xmin: -2, xmax: 4, ymin: -3, ymax: 5, legend: 'south east' });
       doc.series.push(
         createSeries('area', doc, { expr: 'x^2 - 2x - 1', from: 0, to: 2 }),
-        createSeries('function', doc, { expr: 'x^2 - 2x - 1' }),
+        createSeries('function', doc, { expr: 'x^2 - 2x - 1', legend: exprLabel('x^2 - 2x - 1') }),
         createSeries('line', doc, { orient: 'v', value: 1, label: 'x = 1' }),
         createSeries('point', doc, { x: 1, y: -2, label: '(1, -2)', labelPos: 'below right', drop: false }),
       );
@@ -176,8 +176,8 @@ export const GRAPH_SAMPLES = [
       const doc = createGraphDoc();
       Object.assign(doc.axis, { xmin: -7, xmax: 7, ymin: -1.8, ymax: 1.8, width: 12, height: 5, ytick: '1', legend: 'outer north east' });
       doc.series.push(
-        createSeries('function', doc, { expr: 'sin(x)', legend: 'auto' }),
-        createSeries('function', doc, { expr: 'cos(x)', legend: 'auto', dash: 'dashed' }),
+        createSeries('function', doc, { expr: 'sin(x)', legend: exprLabel('sin(x)') }),
+        createSeries('function', doc, { expr: 'cos(x)', legend: exprLabel('cos(x)'), dash: 'dashed' }),
       );
       return doc;
     },
@@ -189,7 +189,7 @@ export const GRAPH_SAMPLES = [
       const doc = createGraphDoc();
       Object.assign(doc.axis, { xmin: -5, xmax: 5, ymin: -5, ymax: 5, equal: true, legend: 'north east' });
       doc.series.push(
-        createSeries('function', doc, { expr: '2/x', restrict: true, samples: 201, legend: 'auto' }),
+        createSeries('function', doc, { expr: '2/x', restrict: true, samples: 201, legend: exprLabel('2/x') }),
         createSeries('point', doc, { x: 1, y: 2, label: 'P', drop: true }),
       );
       return doc;

@@ -8,7 +8,7 @@ import { FigureEditor, TOOLS, TOOL_GROUPS } from './figure/editor.js';
 import { FigureInspector, categoryChip } from './figure/inspector.js';
 import { LayersPanel } from './figure/layers.js';
 import { generateFigure } from './figure/tikz.js';
-import { createGraphDoc, monochromeGraph, SERIES_TYPES } from './graph/model.js';
+import { createGraphDoc, monochromeGraph, separateLabels, SERIES_TYPES } from './graph/model.js';
 import { GraphEditor } from './graph/editor.js';
 import { GraphInspector } from './graph/inspector.js';
 import { generateGraph } from './graph/pgfplots.js';
@@ -54,7 +54,7 @@ function initialState() {
     return {
       figure: monochromeFigure(migrateFigure(saved.figure)),
       solid: validSolid(saved.solid) ? monochromeSolid(saved.solid) : SOLID_SAMPLES[0].build(),
-      graph: monochromeGraph(saved.graph),
+      graph: separateLabels(monochromeGraph(saved.graph)),
       math: validMath(saved.math) ? localizeMathDoc(saved.math) : createMathDoc(),
     };
   }
@@ -384,7 +384,7 @@ function openFile(file) {
     try {
       const data = JSON.parse(reader.result);
       if (data.app !== 'picture-to-tikz' || !data.figure?.elements || !data.graph?.series) throw new Error('形式が違います');
-      store.replace({ figure: monochromeFigure(migrateFigure(data.figure)), solid: validSolid(data.solid) ? monochromeSolid(data.solid) : createSolidDoc(), graph: monochromeGraph(data.graph), math: validMath(data.math) ? localizeMathDoc(data.math) : createMathDoc() });
+      store.replace({ figure: monochromeFigure(migrateFigure(data.figure)), solid: validSolid(data.solid) ? monochromeSolid(data.solid) : createSolidDoc(), graph: separateLabels(monochromeGraph(data.graph)), math: validMath(data.math) ? localizeMathDoc(data.math) : createMathDoc() });
       figure.setSelection([]);
       solid.setSelection([]);
       graph.select(null);
