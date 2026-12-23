@@ -9,7 +9,7 @@ import { cssColor, lineWidthPt, DASHES, labelToTeX, labelShift } from '../tex.js
 import { renderLabel, arrowTip } from '../figure/render.js';
 import { smoothControls } from '../figure/model.js';
 import { INNER_SEP } from '../labels.js';
-import { sampleSeries, ticks, tickStep, snapStep, tickLabel, axisBox, axisCrossing } from './model.js';
+import { sampleSeries, ticks, tickStep, snapStep, tickLabel, axisBox, axisCrossing, panRange, zoomRange, roundRange } from './model.js';
 import { legendText } from './pgfplots.js';
 
 /** 文字の大きさ (pt) */
@@ -45,6 +45,7 @@ export class GraphEditor {
     this.svg.addEventListener('pointerdown', (e) => this.pointerDown(e));
     this.svg.addEventListener('pointermove', (e) => this.pointerMove(e));
     this.svg.addEventListener('pointerup', (e) => this.pointerUp(e));
+    this.svg.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     this.svg.addEventListener('dblclick', (e) => this.doubleClick(e));
     this.svg.addEventListener('pointerleave', () => {
       this.hover = null;
@@ -295,7 +296,7 @@ export class GraphEditor {
   }
 
   renderNow() {
-    const L = (this.L = this.op?.kind === 'label' && this.L ? this.L : this.layout());
+    const L = (this.L = ['label', 'pan'].includes(this.op?.kind) && this.L ? this.L : this.layout());
     this.labelBoxes = [];
     const svg = this.svg;
     svg.setAttribute('width', L.W);
@@ -471,6 +472,13 @@ export class GraphEditor {
       }
       return;
     }
+    // 空白: ドラッグで表示範囲を動かす. 動かさずに離したら、クリックとして扱う (pointerUp)
+    this.op = { kind: 'pan', start: screen, axis: { ...this.doc.axis }, moved: false };
+    this.svg.setPointerCapture(e.pointerId);
+  }
+
+  /** 空白のクリック: データ系列を選択中なら点を追加、それ以外は選択を外す */
+  clickBlank(screen, e) {
     const sel = this.doc.series.find((x) => x.id === this.selectedId);
     const inside = screen.x >= this.L.left && screen.x <= this.L.left + this.L.pw && screen.y >= this.L.top && screen.y <= this.L.top + this.L.ph;
     if (sel?.type === 'data' && inside) {
@@ -490,7 +498,19 @@ export class GraphEditor {
     const screen = this.localPoint(e);
     this.hover = this.toData(screen);
     const op = this.op;
-    if (op?.kind === 'label') {
+    if (op?.kind === 'pan') {
+      const dx = screen.x - op.start.x;
+      const dy = screen.y - op.start.y;
+      if (!op.moved && Math.hypot(dx, dy) < 4) return;
+      if (!op.moved) {
+        op.moved = true;
+        this.store.checkpoint();
+        this.svg.style.cursor = 'grabbing';
+      }
+      // つかんだ所がポインタに付いてくるように、範囲を逆向きにずらす
+      const range = panRange(op.axis, (-dx / this.L.pw) * this.L.xr, (dy / this.L.ph) * this.L.yr);
+      this.store.update((st) => Object.assign(st.graph.axis, range), { history: false, reason: 'drag' });
+    } else if (op?.kind === 'label') {
       const dx = screen.x - op.start.x;
       const dy = screen.y - op.start.y;
       if (!op.moved && Math.hypot(dx, dy) < 3) return;
@@ -521,7 +541,7 @@ export class GraphEditor {
       }, { history: false, reason: 'drag' });
     } else {
       const t = this.hit(screen);
-      this.svg.style.cursor = this.labelAt(screen) || (t && ['point', 'data', 'line'].includes(t.kind)) ? 'move' : t ? 'pointer' : '';
+      this.svg.style.cursor = this.labelAt(screen) || (t && ['point', 'data', 'line'].includes(t.kind)) ? 'move' : t ? 'pointer' : 'grab';
     }
     this.status();
   }
@@ -530,7 +550,12 @@ export class GraphEditor {
     if (this.op) {
       const op = this.op;
       this.op = null;
-      if (op.kind === 'label') {
+      if (op.kind === 'pan') {
+        this.svg.style.cursor = 'grab';
+        if (op.moved) this.store.emit('drag-end');
+        else this.clickBlank(op.start, e);
+        this.render();
+      } else if (op.kind === 'label') {
         if (op.moved) this.store.emit('drag-end');
         this.render();
       } else if (op.kind === 'data') {
@@ -543,6 +568,27 @@ export class GraphEditor {
       }
     }
     if (this.svg.hasPointerCapture(e.pointerId)) this.svg.releasePointerCapture(e.pointerId);
+  }
+
+  /** ホイール: ポインタの位置を中心に、表示範囲を狭く (拡大)・広く (縮小) する */
+  wheel(e) {
+    if (e.ctrlKey || !e.deltaY || !this.L) return;
+    e.preventDefault();
+    if (this.op) return;
+    const ax = this.doc.axis;
+    const keys = ['xmin', 'xmax', 'ymin', 'ymax'];
+    // 細かいスクロールが丸めで消えないように、丸める前の範囲を覚えておく
+    const last = this.zoomed;
+    const range = last && keys.every((k) => last.rounded[k] === ax[k]) ? last.range : ax;
+    const p = this.toData(this.localPoint(e));
+    const at = { x: clamp(p.x, ax.xmin, ax.xmax), y: clamp(p.y, ax.ymin, ax.ymax) };
+    const px = clamp(e.deltaMode === 0 ? e.deltaY : e.deltaY * 33, -200, 200);
+    const next = zoomRange(range, Math.exp(px * 0.001), at);
+    if (!next) return;
+    const rounded = roundRange(ax, next);
+    this.zoomed = { range: next, rounded };
+    if (keys.every((k) => rounded[k] === ax[k])) return;
+    this.store.update((st) => Object.assign(st.graph.axis, rounded), { key: 'graph-zoom' });
   }
 
   doubleClick(e) {
@@ -559,8 +605,8 @@ export class GraphEditor {
   status() {
     const p = this.hover;
     const sel = this.doc.series.find((x) => x.id === this.selectedId);
-    let hint = 'グラフをクリックで選択。点・補助線はドラッグで移動できます (Alt で吸着なし)';
-    if (sel?.type === 'data') hint = 'データ系列を選択中: 空いている所をクリックで点を追加、点をダブルクリックで削除';
+    let hint = '空白をドラッグで表示範囲を移動、ホイールで拡大・縮小。グラフをクリックで選択。点・補助線はドラッグで移動';
+    if (sel?.type === 'data') hint = 'データ系列を選択中: 空いている所をクリックで点を追加、点をダブルクリックで削除。空白をドラッグで表示範囲を移動';
     this.onStatus({ coords: p ? `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})` : '', zoom: '', hint });
   }
 }

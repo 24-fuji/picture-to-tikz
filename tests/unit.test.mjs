@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 
 import { detectTextMode, labelToTeX, evalColor, ColorRegistry, directionToPosition } from '../web/js/tex.js';
 import { parseExpr, toPgf, toTeX, compileJS, analyze } from '../web/js/graph/expr.js';
-import { createFigureDoc, createElement, freePoint, vertexLabelPosition, edgeLabelPosition, angleGeometry, resolveFigure, withDependents, migrateFigure, nextPointLabel } from '../web/js/figure/model.js';
+import { createFigureDoc, createElement, freePoint, vertexLabelPosition, edgeLabelPosition, angleGeometry, resolveFigure, withDependents, radiusTarget, migrateFigure, nextPointLabel } from '../web/js/figure/model.js';
 import { generateFigure } from '../web/js/figure/tikz.js';
-import { createGraphDoc, createSeries, tickStep, snapStep } from '../web/js/graph/model.js';
+import { createGraphDoc, createSeries, tickStep, snapStep, panRange, zoomRange, roundRange } from '../web/js/graph/model.js';
 import { scrubValue, wheelSteps } from '../web/js/scrub.js';
 import { generateGraph } from '../web/js/graph/pgfplots.js';
 
@@ -687,4 +687,33 @@ test('表示範囲の刻みは範囲の広さに合わせる', () => {
   const ax = createGraphDoc().axis;
   assert.equal(snapStep(ax, 'x'), 0.5);
   assert.equal(snapStep({ ...ax, xmin: 0, xmax: 100 }, 'x'), 5);
+});
+
+test('円周・半径をつかんだときに動かす点', () => {
+  const doc = createFigureDoc();
+  const [o, p, q] = [freePoint(0, 0), freePoint(2, 0), freePoint(5, 5)];
+  const circle = createElement('circle', { def: { kind: 'center', c: o.id, p: p.id } });
+  const radius = createElement('segment', { a: p.id, b: o.id });
+  const other = createElement('segment', { a: o.id, b: q.id });
+  doc.elements.push(o, p, q, circle, radius, other);
+  assert.deepEqual(radiusTarget(doc, circle).points, [p.id]);
+  assert.equal(radiusTarget(doc, radius).circle, circle);
+  assert.equal(radiusTarget(doc, other), null);
+  // 直径の中点が中心の円は、両端を動かす
+  const m = createElement('point', { def: { kind: 'mid', a: p.id, b: q.id } });
+  const byDiameter = createElement('circle', { def: { kind: 'center', c: m.id, p: q.id } });
+  doc.elements.push(m, byDiameter);
+  assert.deepEqual(radiusTarget(doc, byDiameter).points, [p.id, q.id]);
+  p.locked = true;
+  assert.equal(radiusTarget(doc, circle), null);
+});
+
+test('グラフの表示範囲の移動と拡大縮小', () => {
+  const ax = { ...createGraphDoc().axis, xmin: -4, xmax: 4, ymin: -3, ymax: 5 };
+  assert.deepEqual(panRange(ax, 1.02, -0.49), { xmin: -3, xmax: 5, ymin: -3.5, ymax: 4.5 });
+  const z = zoomRange(ax, 0.5, { x: 0, y: 1 });
+  assert.deepEqual(z, { xmin: -2, xmax: 2, ymin: -1, ymax: 3 });
+  assert.equal(zoomRange(ax, 0.01, { x: 0, y: 0 }), null);
+  const r = roundRange(ax, zoomRange(ax, 1.1, { x: 0, y: 0 }));
+  assert.deepEqual(r, { xmin: -4.4, xmax: 4.4, ymin: -3.3, ymax: 5.5 });
 });

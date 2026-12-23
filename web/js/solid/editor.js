@@ -30,7 +30,7 @@ import {
 } from './model.js';
 
 export const SOLID_TOOLS = [
-  { id: 'select', label: '選択・回転', key: 'V', hint: '点をドラッグで水平に移動 (Shift で上下)。図形をドラッグで平行移動。何もない所をドラッグで視点を回転' },
+  { id: 'select', label: '選択・回転', key: 'V', hint: '点をドラッグで水平に移動 (Shift で上下)。図形の内側をドラッグで平行移動。球・円柱・円錐は輪郭をドラッグで半径が変わる。何もない所をドラッグで視点を回転' },
   { id: 'point', label: '点', key: 'D', hint: '床面か、辺・既存の点の上をクリックして点を置く' },
   { id: 'midpoint', label: '中点', key: 'M', hint: '2 点か、辺をクリック' },
   { id: 'segment', label: '線分', key: 'L', hint: '2 点をクリック (立体の頂点どうしを結ぶと対角線などになります)' },
@@ -800,27 +800,46 @@ export class SolidEditor {
     this.status();
   }
 
+  /** 画面上のその位置にある線・辺 { id, curve }. curve は円 (円周・弧) のとき */
+  lineAt(screen) {
+    let best = null;
+    let bestD = EDGE_PX;
+    for (const [id, item] of this.scene) {
+      const lines = item.lines.map((l) => [this.toScreen(l.p1), this.toScreen(l.p2), null]);
+      for (const curve of item.curves) {
+        const pts = this.curveScreen(curve);
+        pts.slice(1).forEach((p, i) => lines.push([pts[i], p, curve]));
+      }
+      for (const [a, b, curve] of lines) {
+        const { d } = segDist(screen, a, b);
+        if (d < bestD) {
+          bestD = d;
+          best = { id, curve };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** その位置をつかんで動かすと半径が変わるなら、その操作 (op). 球・円柱・円錐の輪郭と角度マーク */
+  resizeOp(screen) {
+    const line = !this.pointAt(screen) && this.lineAt(screen);
+    const el = line && this.element(line.id);
+    if (!el || el.locked || !['sphere', 'cylinder', 'cone', 'angle'].includes(el.type) || (this.selection.size > 1 && this.selection.has(el.id))) return null;
+    const g = this.geo.get(el.id);
+    const key = el.type === 'angle' ? 'radius' : 'r';
+    const c = this.toScreen(el.type === 'angle' ? g.o : line.curve ? line.curve.c : g.c);
+    // 円柱・円錐の母線は横方向の距離、ほかは中心からの距離に比例させる
+    const side = !line.curve && el.type !== 'angle';
+    return { kind: 'resize', id: el.id, key, side, c, r0: el[key], start: screen, moved: false };
+  }
+
   /** 画面上のその位置の要素: 点 → 線・辺 → 立体・面の内側 */
   hit(screen) {
     const pt = this.pointAt(screen);
     if (pt) return this.element(pt.id);
-    let best = null;
-    let bestD = EDGE_PX;
-    for (const [id, item] of this.scene) {
-      const lines = [...item.lines.map((l) => [this.toScreen(l.p1), this.toScreen(l.p2)])];
-      for (const curve of item.curves) {
-        const pts = this.curveScreen(curve);
-        pts.slice(1).forEach((p, i) => lines.push([pts[i], p]));
-      }
-      for (const [a, b] of lines) {
-        const { d } = segDist(screen, a, b);
-        if (d < bestD) {
-          bestD = d;
-          best = id;
-        }
-      }
-    }
-    if (best) return this.element(best);
+    const line = this.lineAt(screen);
+    if (line) return this.element(line.id);
     // 面・立体の内側 (小さいものを優先)
     let inside = null;
     let area = Infinity;
@@ -896,6 +915,11 @@ export class SolidEditor {
       this.setSelection(next);
     } else if (!this.selection.has(el.id)) this.setSelection([el.id]);
     if (el.locked) return;
+    const resize = !(e.ctrlKey || e.metaKey || e.shiftKey) && this.resizeOp(screen);
+    if (resize) {
+      this.op = resize;
+      return;
+    }
     const start = this.toPlane(screen);
     if (el.type === 'point') {
       if (el.def.kind === 'on') {
@@ -960,6 +984,14 @@ export class SolidEditor {
         const el = st.solid.elements.find((x) => x.id === op.id);
         if (el) el.labelShift = { ...(el.labelShift || {}), main: { x: snap(op.orig.x + dx / k), y: snap(op.orig.y - dy / k) } };
       }, { history: false, reason: 'drag' });
+    } else if (op?.kind === 'resize') {
+      if (!op.moved && Math.hypot(screen.x - op.start.x, screen.y - op.start.y) < 3) return;
+      begin();
+      const size = (p) => (op.side ? Math.abs(p.x - op.c.x) : Math.hypot(p.x - op.c.x, p.y - op.c.y));
+      this.store.update((st) => {
+        const el = st.solid.elements.find((x) => x.id === op.id);
+        if (el) el[op.key] = Math.max(op.key === 'r' ? 0.05 : 0.1, (op.r0 * size(screen)) / Math.max(size(op.start), 8));
+      }, { history: false, reason: 'drag' });
     } else if (op?.kind === 'slide') {
       begin();
       this.store.update((st) => {
@@ -1001,9 +1033,11 @@ export class SolidEditor {
     } else if (this.tool !== 'select') {
       this.hover(screen, e);
     } else {
-      const el = this.labelAt(screen) || this.hit(screen);
+      const lab = this.labelAt(screen);
+      const el = lab || this.hit(screen);
+      const resize = !lab && this.resizeOp(screen);
       this.hoverId = el?.id || null;
-      this.svg.style.cursor = el ? 'move' : 'grab';
+      this.svg.style.cursor = resize ? (Math.abs(screen.x - resize.c.x) >= Math.abs(screen.y - resize.c.y) ? 'ew-resize' : 'ns-resize') : el ? 'move' : 'grab';
     }
     this.render();
     this.status();
