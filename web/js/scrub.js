@@ -1,4 +1,5 @@
 // 数値の欄を CAD や Blender のように、左右のドラッグとホイールで増減できるようにする.
+// 操作はクリック・カーソルの移動・ホイールだけにする (Shift・Ctrl・Alt との組み合わせは作らない).
 // 動かさずにクリックしたときは、今までどおり文字で入力できる
 
 import { clamp } from './util.js';
@@ -13,12 +14,11 @@ const WHEEL_GAP = 300;
 /** タッチパッドなどの細かいスクロールで 1 刻みにする量 (px) */
 const WHEEL_PX = 40;
 
-export const SCRUB_HINT = '左右にドラッグ、またはホイールで増減 (Alt で細かく)。クリックで入力';
+export const SCRUB_HINT = '左右にドラッグ、またはホイールで増減。クリックで入力';
 
-/** start から count 刻み動かした値 (Alt なら 1/10 刻み). 範囲に収め、小数の誤差を丸める */
-export function scrubValue(start, count, step, { fine = false, min = -Infinity, max = Infinity } = {}) {
-  const n = fine ? Math.round(count * 10) / 10 : Math.round(count);
-  return +clamp(start + n * step, min, Math.max(min, max)).toFixed(3);
+/** start から count 刻み動かした値. 範囲に収め、小数の誤差を丸める */
+export function scrubValue(start, count, step, { min = -Infinity, max = Infinity } = {}) {
+  return +clamp(start + Math.round(count) * step, min, Math.max(min, max)).toFixed(3);
 }
 
 /** ホイールの 1 イベントが何刻みか (上に回すと増える). マウスのホイールは 1 目盛りで 1 刻み */
@@ -51,9 +51,9 @@ export function scrubbable(input, { step, limits, initial } = {}) {
   const num = (v, fallback) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback);
   const current = () => num(input.value, initial?.() ?? 0);
   const stepSize = () => step?.() ?? num(input.step, 1);
-  const apply = (start, count, size, fine) => {
+  const apply = (start, count, size) => {
     const range = { min: num(input.min, -Infinity), max: num(input.max, Infinity), ...limits?.(size) };
-    const v = String(scrubValue(start, count, size, { fine, ...range }));
+    const v = String(scrubValue(start, count, size, range));
     if (v === input.value) return;
     input.value = v;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -78,9 +78,9 @@ export function scrubbable(input, { step, limits, initial } = {}) {
       document.activeElement?.blur?.();
       input.dispatchEvent(new Event('scrubstart'));
     }
-    drag.count += ((e.clientX - drag.x) / PX_PER_STEP) * (e.altKey ? 0.1 : 1);
+    drag.count += (e.clientX - drag.x) / PX_PER_STEP;
     drag.x = e.clientX;
-    apply(drag.start, drag.count, drag.step, e.altKey);
+    apply(drag.start, drag.count, drag.step);
   });
   input.addEventListener('pointerup', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -110,7 +110,7 @@ export function scrubbable(input, { step, limits, initial } = {}) {
     const whole = Math.trunc(rest);
     if (!whole) return;
     rest -= whole;
-    apply(current(), e.altKey ? whole / 10 : whole, stepSize(), e.altKey);
+    apply(current(), whole, stepSize());
   }, { passive: false });
   return input;
 }

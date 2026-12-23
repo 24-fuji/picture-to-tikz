@@ -676,7 +676,6 @@ test('グラフ: 軸の数字は書く / 書かないを選べる (既定は書�
 test('数値の欄: ドラッグ・ホイールの増減', () => {
   assert.equal(scrubValue(0.1, 2, 0.1), 0.3);
   assert.equal(scrubValue(1, 2.4, 0.5), 2);
-  assert.equal(scrubValue(1, 0.3, 0.1, { fine: true }), 1.03);
   assert.equal(scrubValue(1, -50, 0.1, { min: 0.05 }), 0.05);
   assert.equal(scrubValue(3, 9, 0.5, { max: 4.9 }), 4.9);
   assert.equal(wheelSteps({ deltaMode: 0, deltaY: -120 }), 1);
