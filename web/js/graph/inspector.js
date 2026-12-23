@@ -179,14 +179,14 @@ export class GraphInspector {
       case 'function':
         rows.push(...exprRow('expr', 'y =', ['x']));
         rows.push(row('x の範囲', h('span', { class: 'xy' }, nullableNum('from', '左端', 'xmin'), '〜', nullableNum('to', '右端', 'xmax')), { hint: '空欄は表示範囲いっぱい' }));
-        rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 }), { hint: '多いほどなめらか' }));
+        rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2, scrub: { wheelStep: 1 } }), { hint: '多いほどなめらか' }));
         rows.push(row('', checkField(b, { ...f('restrict'), label: '表示範囲外で線を切る (1/x, tan x など)' })));
         rows.push(...legendRows({ fromExpr: true }), ...styleRows());
         break;
       case 'parametric':
         rows.push(...exprRow('xexpr', 'x(t) =', ['t']), ...exprRow('yexpr', 'y(t) =', ['t']));
         rows.push(row('t の範囲', h('span', { class: 'xy' }, exprField(b, { ...f('tmin'), vars: [] }), '〜', exprField(b, { ...f('tmax'), vars: [] })), { hint: '2π のような式も書けます' }));
-        rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2 })));
+        rows.push(row('分割数', numberField(b, { ...f('samples'), step: 10, min: 2, scrub: { wheelStep: 1 } })));
         rows.push(...legendRows(), ...styleRows());
         break;
       case 'data': {
